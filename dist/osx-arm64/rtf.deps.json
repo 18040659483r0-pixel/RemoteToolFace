@@ -7,7 +7,7 @@
   "targets": {
     ".NETCoreApp,Version=v10.0": {},
     ".NETCoreApp,Version=v10.0/osx-arm64": {
-      "rtf/1.0.1": {
+      "rtf/1.0.2": {
         "dependencies": {
           "RemoteToolFace": "1.0.1"
         },
@@ -37,7 +37,7 @@
     }
   },
   "libraries": {
-    "rtf/1.0.1": {
+    "rtf/1.0.2": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
