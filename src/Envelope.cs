@@ -37,6 +37,9 @@ public sealed class Envelope
         public const string Request = "request";
         public const string Response = "response";
         public const string Event = "event";
+
+        /// <summary>无副作用探询：只问「你在不在、什么平台」，绝不执行任何工具。</summary>
+        public const string Ping = "ping";
     }
 
     public static Envelope New(string kind, string from, string to, string payload)

@@ -17,36 +17,91 @@ namespace RemoteToolFace;
 public static class Dispatch
 {
     public static async Task<Envelope> HandleAsync(
-        Envelope req, string storePath, IFaceClient? face = null, CancellationToken ct = default)
+        Envelope req, string storePath, IFaceClient? face = null,
+        string? peerEndpoint = null, CancellationToken ct = default)
     {
         var gate = GateStore.Load(storePath);
 
+        Envelope result;
         switch (req.Kind)
         {
             case Envelope.Kinds.Pair:
-                return HandlePair(req, gate, storePath);
+                result = HandlePair(req, gate, storePath);
+                break;
 
             case Envelope.Kinds.Request:
-                return await HandleRequestAsync(req, gate, face ?? new RemoteFaceClient(), ct);
+                result = await HandleRequestAsync(req, gate, face ?? new RemoteFaceClient(), storePath, ct);
+                break;
+
+            case Envelope.Kinds.Ping:
+                // 探询：无副作用 —— 不执行工具、不改闸门状态、不重新配对。
+                result = HandlePing(req, gate);
+                break;
 
             default:
                 return Error(req, "BAD_REQUEST", $"未知 Kind: {req.Kind}");
         }
+
+        // 记录工作状况并落盘：跨 session 续连靠这几个字段（谁、何时、哪个工具、成没成）
+        if (!string.IsNullOrEmpty(peerEndpoint))
+            gate.RecordSeen(peerEndpoint!, DateTimeOffset.Now);
+        GateStore.Save(storePath, gate);
+        return result;
+    }
+
+    // 事件日志与状态文件同目录：一个地方定了，别处都不用再记路径
+    private static string EventPathOf(string storePath)
+        => SecureLink.EventStore.DefaultPathFor(storePath);
+
+    /// <summary>
+    /// 回一条 Pong。2026-12-06 · OC 交接 P0-2：探询必须是「无副作用」的。
+    ///
+    /// 为什么未配对也回：控制端要知道「对端开没开机」，这不需要信任关系；
+    /// 但只给平台/版本/协议这类不敏感信息 —— 授权清单只在对端已经配对时才给，
+    /// 免得任何路过的人都能问出「这台机器开了哪些工具」。
+    /// </summary>
+    private static Envelope HandlePing(Envelope req, RemoteGate gate)
+    {
+        var platform = OperatingSystem.IsWindows() ? "windows"
+            : OperatingSystem.IsMacOS() ? "macos"
+            : OperatingSystem.IsLinux() ? "linux" : "unknown";
+        var version = typeof(Dispatch).Assembly.GetName().Version?.ToString(3) ?? "?";
+
+        var x = new XElement("Pong",
+            new XElement("Platform", platform),
+            new XElement("Version", version),
+            new XElement("Protocol", "1"),
+            new XElement("State", gate.State.ToString()));
+
+        // 授权清单只给已配对的对端 —— 未配对者无权知道这台机器开了哪些工具。
+        if (gate.State is GateState.PairedOpen or GateState.PairedButClosed)
+            x.Add(new XElement("Granted", gate.Grants.ToString()));
+
+        return Envelope.New(Envelope.Kinds.Response, req.To, req.From, x.ToString());
     }
 
     private static Envelope HandlePair(Envelope req, RemoteGate gate, string storePath)
     {
         var r = gate.AcceptCode(req.From, req.Payload.Trim());
+        gate.RecordCall("pair", r == PairingResult.Accepted, r.ToString(), DateTimeOffset.Now);
+        SecureLink.EventStore.Append(EventPathOf(storePath),
+            r == PairingResult.Accepted ? SecureLink.EventKinds.TrustPaired : SecureLink.EventKinds.TrustRejected,
+            subject: "pair", peer: req.From, detail: r.ToString(), ok: r == PairingResult.Accepted);
         GateStore.Save(storePath, gate);
         return Envelope.New(Envelope.Kinds.Response, req.To, req.From, r.ToString());
     }
 
     private static async Task<Envelope> HandleRequestAsync(
-        Envelope req, RemoteGate gate, IFaceClient face, CancellationToken ct)
+        Envelope req, RemoteGate gate, IFaceClient face, string storePath, CancellationToken ct)
     {
         // ① 身份闸
         if (!string.Equals(req.From, gate.PairedNode, StringComparison.Ordinal))
+        {
+            gate.RecordCall("(request)", false, "NOT_PAIRED", DateTimeOffset.Now);
+            SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
+                subject: "(request)", peer: req.From, detail: "未配对节点", ok: false);
             return Error(req, "NOT_PAIRED", $"未配对节点: {req.From}");
+        }
 
         XElement call;
         try { call = XElement.Parse(req.Payload); }
@@ -61,10 +116,20 @@ public static class Dispatch
 
         // ② 工具授权闸：直接按真实工具名判
         if (!gate.AllowsTool(tool))
+        {
+            gate.RecordCall(tool, false, "TOOL_NOT_GRANTED", DateTimeOffset.Now);
+            SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
+                subject: tool, peer: req.From, detail: "未对本节点授权", ok: false);
             return Error(req, "TOOL_NOT_GRANTED", $"工具 {tool} 未对本节点授权");
+        }
 
         // ③ 原样转给 runtime：外露与否、范围允不允许，都由它判
         var reply = await face.CallAsync($"RemoteToolFace/{req.From}", call, ct);
+        gate.RecordCall(tool, reply.Ok, reply.ErrorCode, DateTimeOffset.Now);
+        SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolCalled,
+            subject: tool, peer: req.From,
+            detail: reply.Ok ? (reply.Output.Length > 120 ? reply.Output[..120] + "…" : reply.Output) : reply.ErrorMessage,
+            ok: reply.Ok);
         return Reply(req, reply);
     }
 
@@ -74,9 +139,11 @@ public static class Dispatch
             new XElement("Tool", reply.Tool),
             new XElement("Truncated", reply.Truncated));
 
-        if (reply.Ok)
-            x.Add(new XElement("Output", reply.Output));
-        else
+        // 2026-12-06 · OC 复盘 P0-1：无论成败都带 Output。
+        // 以前只在成功时带 Output，失败时远端 AI 只读到「原因见输出」却没有输出 ——
+        // 001/002 那 11 次盲失败就是这么来的。
+        x.Add(new XElement("Output", reply.Output ?? ""));
+        if (!reply.Ok)
             x.Add(new XElement("Error",
                 new XAttribute("code", reply.ErrorCode ?? "INTERNAL"),
                 reply.ErrorMessage ?? ""));

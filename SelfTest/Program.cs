@@ -116,11 +116,16 @@ Console.WriteLine("=== 六、runtime 的失败回执原样带回 ===");
 
 var fakeDenied = new FakeFaceClient
 {
-    NextReply = new FaceReply(false, "read", "", "POLICY_DENIED", "目标在受保护范围内", false),
+    // 2026-12-06 · OC 复盘 P0-1：失败时也要带真实输出。
+    // 这条用例是闸门的牙 —— 以前失败用例的输出全是空串，输出被丢了也测不出来。
+    NextReply = new FaceReply(false, "read", "stdout: permission denied\nstderr: cannot open /etc/shadow\nexit=1",
+        "POLICY_DENIED", "目标在受保护范围内", false),
 };
 var d1 = await Dispatch.HandleAsync(okReq, store, fakeDenied);
 Check("错误码原样带回", d1.Payload.Contains("POLICY_DENIED"));
 Check("错误原因原样带回", d1.Payload.Contains("受保护"));
+Check("[P0-1] 失败时输出也带回", d1.Payload.Contains("permission denied"));
+Check("[P0-1] 失败回执里 Output 元素在", d1.Payload.Contains("<Output>"));
 
 var fakeClosed = new FakeFaceClient
 {

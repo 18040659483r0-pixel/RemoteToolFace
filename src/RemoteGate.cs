@@ -82,6 +82,16 @@ public sealed class RemoteGate
     private PairingSession? _pending;
     private ToolGrant _grants = ToolGrant.None;
 
+    // 跨 session 续连用的工作状况（只在内存里，Snapshot 时随状态落盘）
+    private string? _peerEndpoint;
+    private DateTimeOffset? _lastSeenAt;
+    private string? _lastTool;
+    private bool _lastOk;
+    private string? _lastErrorCode;
+    private long _callCount;
+    private string? _servingAt;
+    private DateTimeOffset? _servingSince;
+
     public GateState State { get { lock (_lock) return _state; } }
     public string? PairedNode { get { lock (_lock) return _pairedNode; } }
     public ToolGrant Grants { get { lock (_lock) return _grants; } }
@@ -159,6 +169,54 @@ public sealed class RemoteGate
         lock (_lock) return _state == GateState.PairedOpen && _grants.Allows(tool);
     }
 
+    /// <summary>serve 启动时写入：窗口据此显示「正在监听 地址:端口」。</summary>
+    public void MarkServing(string at)
+    {
+        lock (_lock) { _servingAt = at; _servingSince = DateTimeOffset.Now; }
+    }
+
+    /// <summary>serve 停止时清除。</summary>
+    public void ClearServing()
+    {
+        lock (_lock) { _servingAt = null; _servingSince = null; }
+    }
+
+    /// <summary>服务运行信息（窗口与 status 用）。</summary>
+    public (string? At, DateTimeOffset? Since) Serving()
+    {
+        lock (_lock) return (_servingAt, _servingSince);
+    }
+
+    /// <summary>记录一次成功通信：对端是谁、什么时候。写盘后新 session 立刻可读。</summary>
+    public void RecordSeen(string endpoint, DateTimeOffset at)
+    {
+        lock (_lock)
+        {
+            _peerEndpoint = endpoint;
+            _lastSeenAt = at;
+        }
+    }
+
+    /// <summary>记录一次工具调用的结果 —— 这是「上次做到哪」的核心，续连靠它。</summary>
+    public void RecordCall(string tool, bool ok, string? errorCode, DateTimeOffset at)
+    {
+        lock (_lock)
+        {
+            _lastTool = tool;
+            _lastOk = ok;
+            _lastErrorCode = ok ? null : errorCode;
+            _lastSeenAt = at;
+            if (ok) _callCount++;
+        }
+    }
+
+    /// <summary>工作状况快照（只读，给命令行汇报用）。</summary>
+    public WorkStatus WorkStatus()
+    {
+        lock (_lock)
+            return new WorkStatus(_peerEndpoint, _lastSeenAt, _lastTool, _lastOk, _lastErrorCode, _callCount);
+    }
+
     public GateSnapshot Snapshot()
     {
         lock (_lock)
@@ -171,6 +229,14 @@ public sealed class RemoteGate
                 PendingCode = _pending?.Code,
                 PendingExpiresAt = _pending?.ExpiresAt.ToString("O"),
                 PendingAttemptsLeft = _pending?.AttemptsLeft ?? 0,
+                PeerEndpoint = _peerEndpoint,
+                LastSeenAt = _lastSeenAt?.ToString("O"),
+                LastTool = _lastTool,
+                LastOk = _lastOk,
+                LastErrorCode = _lastErrorCode,
+                CallCount = _callCount,
+                ServingAt = _servingAt,
+                ServingSince = _servingSince?.ToString("O"),
             };
         }
     }
@@ -187,6 +253,24 @@ public sealed class RemoteGate
         {
             g._pending = new PairingSession(s.PendingCode!, exp, s.PendingAttemptsLeft);
         }
+
+        g._peerEndpoint = s.PeerEndpoint;
+        g._lastSeenAt = DateTimeOffset.TryParse(s.LastSeenAt, out var seen) ? seen : null;
+        g._lastTool = s.LastTool;
+        g._lastOk = s.LastOk;
+        g._lastErrorCode = s.LastErrorCode;
+        g._callCount = s.CallCount;
+        g._servingAt = s.ServingAt;
+        g._servingSince = DateTimeOffset.TryParse(s.ServingSince, out var sv) ? sv : null;
         return g;
     }
 }
+
+/// <summary>工作状况的只读快照，供命令行汇报「上次做到哪」。</summary>
+public sealed record WorkStatus(
+    string? PeerEndpoint,
+    DateTimeOffset? LastSeenAt,
+    string? LastTool,
+    bool LastOk,
+    string? LastErrorCode,
+    long CallCount);

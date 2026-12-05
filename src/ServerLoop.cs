@@ -24,7 +24,7 @@ public sealed class ServerLoop
     /// <summary>
     /// 起监听。bind 为空或 "any" 绑全部网卡；给具体 IP 则只绑那一张网卡。
     /// 为什么提供绑定地址：绑 0.0.0.0 等于对本机所有网络接口开放；
-    /// 只绑局域网网卡（如 <局域网IP>）能把暴露面缩到内网，
+    /// 只绑局域网网卡（如 192.168.2.110）能把暴露面缩到内网，
     /// 这是主人要的「不被不知情操作」的一部分 —— 少开一个口就少一分风险。
     /// </summary>
     public async Task RunAsync(string bind, int port, CancellationToken ct)
@@ -85,7 +85,8 @@ public sealed class ServerLoop
 
                 Console.WriteLine($"[serve] 收到 {req.Kind} 来自 {req.From}");
 
-                var resp = await Dispatch.HandleAsync(req, _storePath, null, ct);
+                var peer = client.Client.RemoteEndPoint?.ToString();
+                var resp = await Dispatch.HandleAsync(req, _storePath, null, peer, ct);
 
                 var bytes = Encoding.UTF8.GetBytes(resp.Serialize());
                 await stream.WriteAsync(BitConverter.GetBytes(bytes.Length), ct);

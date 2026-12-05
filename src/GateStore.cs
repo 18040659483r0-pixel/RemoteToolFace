@@ -39,7 +39,9 @@ public static class GateStore
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-        var tmp = path + ".tmp";
+        // 临时文件名必须唯一：服务端与客户端可能同时写同一个状态文件，
+        // 固定叫 ".tmp" 会让两个进程撞车。
+        var tmp = path + "." + Environment.ProcessId + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
         var ser = new XmlSerializer(typeof(GateSnapshot));
         using (var w = File.Create(tmp))
             ser.Serialize(w, gate.Snapshot());

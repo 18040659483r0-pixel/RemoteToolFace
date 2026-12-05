@@ -29,6 +29,45 @@ public sealed class GateSnapshot
     /// <summary>剩余尝试次数。</summary>
     [XmlElement("PendingAttemptsLeft")]
     public int PendingAttemptsLeft { get; set; }
+
+    // ===== 以下为跨 session 续连用的「工作状况」 =====
+    // 只增字段、不改旧字段名：旧状态文件仍能读，缺的元素按默认值处理。
+    // 为什么单独一组：闸门状态回答「能不能用」，这一组回答「上次做到哪」——
+    // 新 session 只读这几行就知道该不该续连、续到哪里。
+
+    /// <summary>最近一次成功通信的对端端点（host:port）。</summary>
+    [XmlElement("PeerEndpoint")]
+    public string? PeerEndpoint { get; set; }
+
+    /// <summary>最近一次成功通信时刻（ISO-8601）。</summary>
+    [XmlElement("LastSeenAt")]
+    public string? LastSeenAt { get; set; }
+
+    /// <summary>最近一次调用的工具名。</summary>
+    [XmlElement("LastTool")]
+    public string? LastTool { get; set; }
+
+    /// <summary>最近一次调用是否成功。</summary>
+    [XmlElement("LastOk")]
+    public bool LastOk { get; set; }
+
+    /// <summary>最近一次调用的错误码（成功时为空）。</summary>
+    [XmlElement("LastErrorCode")]
+    public string? LastErrorCode { get; set; }
+
+    /// <summary>累计成功调用次数。</summary>
+    [XmlElement("CallCount")]
+    public long CallCount { get; set; }
+
+    // ===== 服务运行信息（serve 在跑时才有值；窗口靠它显示监听地址）=====
+
+    /// <summary>正在监听的地址:端口。空 = 当前没有在 serve。</summary>
+    [XmlElement("ServingAt")]
+    public string? ServingAt { get; set; }
+
+    /// <summary>监听启动时刻（ISO-8601）。</summary>
+    [XmlElement("ServingSince")]
+    public string? ServingSince { get; set; }
 }
 
 /// <summary>
