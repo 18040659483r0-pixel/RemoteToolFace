@@ -8,6 +8,7 @@
 - 真的没有图形环境时：`rtf serve --no-ui` 显式跳过；跳过会被记进事件（`ui-gate-bypassed`），事后可查
 - 为什么立这道闸门：窗口是独立进程，命令行不去拉它，它就永远不出现 —— 2026-12-04 控 002 那次桌面空着，就是因为它从没被拉起来。窗口在，主人才能在你动这台机器时**看见**；看不见 = 不知情 = 等于偷。
 - 顺序：`rtf ui` → 看见窗口 → `rtf serve`。**把这一步当铁律，不做完不要往下走。**
+- **2026-12-16 起：窗口自己带服务** —— 打开窗口（`rtfui` / `rtfui.exe`，或 `rtf ui`）时会在后台自动起服务（端口取环境变量 `RTF_PORT`，默认 8787；`RTF_BIND` 同），关掉窗口即停。**默认入口就是窗口程序本身**，不需要再另开终端敲 `rtf serve`；`rtf serve` 仍保留（`--no-ui` 老用法照旧）。
 
 ## 什么时候用它
 
@@ -73,6 +74,22 @@ rtf batch <对端IP:端口> --file calls.xml --agent wb-mac-1 --code 123456
 ```
 
 不填 `--agent` = 旧行为（不校验）。
+
+## 控制端自报姓名：`--as`（2026-12-16 新增 · v1.5.0）
+
+**同一台电脑上跑两个控制端时（A 与 B 同处一室），机器名是同一个 —— 受控端会把它们认成同一个对端**：谁配对过，另一个也能用，等于授权被共用。
+
+`--as 名字` 让控制端自报姓名，受控端按这个名字认人：
+
+    rtf call 127.0.0.1:19661 pair 550023 --as wb-a --agent wb-c --code 333333
+    rtf call 127.0.0.1:19661 read path /etc/hosts --as wb-a --agent wb-c --code 333333
+    rtf batch 127.0.0.1:19661 --file calls.xml --as wb-a --agent wb-c --code 333333
+
+- 配对时用 `--as wb-a`，受控端就把它记成 wb-a；之后只有这个名字的请求才放行；
+- 同机的另一个控制端 wb-b 来连这台受控端 ⇒ `NOT_PAIRED`（未配对节点），知道实例名与配对码也进不来；
+- 不填 `--as` = 旧行为（用机器名当名字）。
+
+四角色隔离实测（A 控 C、B 控 D；A/B 同机、C/D 同机）见 TESTING.md 第五节。
 
 ## 一对多：一台 WB 同时被多个控制端配对使用（2026-12-16 新增 · v1.3.0）
 
@@ -313,3 +330,18 @@ dist\win-x64\rtf.cmd pair --ttl 30
 - `Cli/` 命令行（`rtf`）
 - `SelfTest/` 自测（40 项）
 - `NEXT-STEPS-HANDOFF.md` 交接与下一步
+
+## 同机多实例：默认「每个 WB 实例一个自己的 HOME」（2026-12-16 定）
+
+**默认规则：同一台电脑上同时开多个 WB 实例（各自进受控模式）时，每个实例必须有自己的 `HOME`。**
+
+为什么：运行时的远程工具面端点路径是按 `HOME` 拼的 —— `$HOME/.agentruntime/remote-tool/face.sock`。
+同一个 HOME 的两个实例会撞在同一个 socket 上（第二个起不来 / 可能顶掉前一个）。
+**不需要改 WB 本体** —— 受控模式不认「谁在控制我」；「谁控制谁」全在 skill 侧的名册里。
+
+**标准做法**
+1. 启动每个实例时给它自己的 HOME：`HOME=~/.wb-001 …`
+2. 把端点登记进名册（**显式给路径**）：
+   `rtf attach wb-001 ~/.wb-001/.agentruntime/remote-tool/face.sock`
+3. 调用时指定目标：`rtf call <对端IP:端口> read path /etc/hosts --instance wb-001`
+4. 看名册：`rtf instances` —— 每个名字应指向**不同**的 socket 路径。

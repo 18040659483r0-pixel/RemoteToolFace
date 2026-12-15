@@ -36,6 +36,10 @@ public sealed class Envelope
     [XmlElement("Code")]
     public string Code { get; set; } = "";
 
+    /// <summary>本机目标 WB 实例名：同一台电脑上多个实例共用一份技能时，靠它路由到那个实例的端点。</summary>
+    [XmlElement("Instance")]
+    public string Instance { get; set; } = "";
+
     public static class Kinds
     {
         public const string Handshake = "handshake";

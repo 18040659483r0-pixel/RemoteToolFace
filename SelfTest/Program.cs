@@ -288,5 +288,31 @@ Console.WriteLine("=== 十二、按对端统计（谁调了几次 · 最近用�
 }
 
 Console.WriteLine();
+Console.WriteLine("=== 十三、同机两个控制端（A / B）靠自报姓名区分 ===");
+{
+    // A 与 B 挤在同一台机器上（机器名相同）：各自用 --as 报名字，
+    // 受控端只认配对过的那个 —— 另一个就算知道配对码也进不来。
+    var abStore = Path.Combine(Path.GetTempPath(), "rtf-ab-" + Guid.NewGuid().ToString("N") + ".xml");
+    var gab = new RemoteGate();
+    var sab = gab.BeginPairing(); gab.AcceptCode("wb-a", sab.Code);
+    gab.Open(new ToolGrant(["read"]), "wb-a");
+    GateStore.Save(abStore, gab);
+
+    var fakeAb = new FakeFaceClient();
+    var reqA = Envelope.New(Envelope.Kinds.Request, "wb-a", "server",
+        new XElement("call", new XElement("name", "read"), new XElement("path", "/etc/hosts")).ToString());
+    var resA = await Dispatch.HandleAsync(reqA, abStore, fakeAb);
+    Check("自报 wb-a：已配对且已授权 → 放行", !resA.Payload.Contains("NOT_PAIRED") && fakeAb.Sent.Count == 1);
+
+    var fakeAb2 = new FakeFaceClient();
+    var reqB = Envelope.New(Envelope.Kinds.Request, "wb-b", "server",
+        new XElement("call", new XElement("name", "read"), new XElement("path", "/etc/hosts")).ToString());
+    var resB = await Dispatch.HandleAsync(reqB, abStore, fakeAb2);
+    Check("同机的 wb-b 未配对 → NOT_PAIRED", resB.Payload.Contains("NOT_PAIRED"));
+    Check("未配对的 wb-b 不转发给 runtime", fakeAb2.Sent.Count == 0);
+    File.Delete(abStore);
+}
+
+Console.WriteLine();
 Console.WriteLine("--- PASS " + pass + " · FAIL " + fail + " ---");
 return fail == 0 ? 0 : 1;

@@ -340,6 +340,15 @@ try
                 if (rest[i] == "--port" && int.TryParse(rest[i + 1], out var p)) port = p;
                 if (rest[i] == "--bind") bind = rest[i + 1];
             }
+            // 单实例锁：已有 serve 在跑时拒绝再起 —— 一份技能只开一个程序实例；
+            // 多个 WB 共存走 rtf attach（把各自的端点接进名册）+ call --instance。
+            if (!string.IsNullOrEmpty(gate.Serving().At))
+            {
+                Console.Error.WriteLine("[rtf serve] 已有 serve 在运行（" + gate.Serving().At + "）—— 一份技能只开一个实例。");
+                Console.Error.WriteLine("[rtf serve] 多个 WB 共存：rtf attach <实例名> <face.sock>，调用时加 --instance <实例名>");
+                return 4;
+            }
+
             string? instanceAgent = null, instanceCode = null;
             for (var i = 0; i + 1 < rest.Length; i++)
             {
@@ -430,7 +439,7 @@ try
             var endpoint = rest[0];
             var from = Environment.MachineName;
             var callSw = System.Diagnostics.Stopwatch.StartNew();
-            string? wantAgent = null, wantCode = null;
+            string? wantAgent = null, wantCode = null, wantInstance = null, asName = null;
 
             // 2026-12-06 · OC 复盘 P0-2：输出由 CLI 自己负责截断，调用方不再需要 | head / ; echo 判成败。
             // 2026-12-06 · OC 复盘 P0-3：--request / --command-file 让含 $ | " < > 与中文路径的命令
@@ -455,9 +464,14 @@ try
                 if (rest[i] == "--command-file" && i + 1 < rest.Length) { commandFile = rest[i + 1]; i++; continue; }
                 if (rest[i] == "--agent" && i + 1 < rest.Length) { wantAgent = rest[i + 1]; i++; continue; }
                 if (rest[i] == "--code" && i + 1 < rest.Length) { wantCode = rest[i + 1]; i++; continue; }
+                if (rest[i] == "--instance" && i + 1 < rest.Length) { wantInstance = rest[i + 1]; i++; continue; }
+                if (rest[i] == "--as" && i + 1 < rest.Length) { asName = rest[i + 1]; i++; continue; }
                 kept.Add(rest[i]);
             }
             rest = kept.ToArray();
+            // --as：自报姓名。同一台机器上两个控制端机器名相同（A、B 同处一室时），
+            // 受控端会把它们认成同一个对端 —— 配对与授权就分不开谁是谁。
+            if (asName is not null) from = asName;
             var action = rest.Length >= 2 ? rest[1].ToLowerInvariant() : "";
 
             await using var link = new PlaintextLink();
@@ -574,6 +588,7 @@ try
             }
 
             if (wantAgent is not null) { outgoing.Agent = wantAgent; outgoing.Code = wantCode ?? ""; }
+            if (wantInstance is not null) outgoing.Instance = wantInstance;
             await link.SendAsync(new MessageFrame(outgoing.Serialize()));
             var reply = await link.ReceiveAsync(TimeSpan.FromSeconds(60));
             if (reply is null) { Console.Error.WriteLine("60 秒内没有回包"); return 1; }
@@ -685,13 +700,14 @@ try
             var batchEndpoint = rest[0];
             string? callsFile = null;
             var batchSummary = false;
-            string? batchAgent = null, batchCode = null;
+            string? batchAgent = null, batchCode = null, batchAs = null;
             for (var i = 1; i < rest.Length; i++)
             {
                 if (rest[i] == "--file" && i + 1 < rest.Length) { callsFile = rest[i + 1]; i++; continue; }
                 if (rest[i] == "--summary") { batchSummary = true; continue; }
                 if (rest[i] == "--agent" && i + 1 < rest.Length) { batchAgent = rest[i + 1]; i++; continue; }
                 if (rest[i] == "--code" && i + 1 < rest.Length) { batchCode = rest[i + 1]; i++; continue; }
+                if (rest[i] == "--as" && i + 1 < rest.Length) { batchAs = rest[i + 1]; i++; continue; }
             }
             if (callsFile is null) { Console.Error.WriteLine("用法: rtf batch <host:port> --file <calls.xml> [--summary]"); return 2; }
 
@@ -712,7 +728,7 @@ try
                 {
                     await using var link = new PlaintextLink();
                     await link.ConnectAsync(batchEndpoint);
-                    var env = Envelope.New(Envelope.Kinds.Request, Environment.MachineName, "server", call.ToString());
+                    var env = Envelope.New(Envelope.Kinds.Request, batchAs ?? Environment.MachineName, "server", call.ToString());
                     if (batchAgent is not null) { env.Agent = batchAgent; env.Code = batchCode ?? ""; }
                     await link.SendAsync(new MessageFrame(env.Serialize()));
                     var rep = await link.ReceiveAsync(TimeSpan.FromSeconds(60));
@@ -772,6 +788,77 @@ try
             Console.WriteLine();
             Console.WriteLine("不外露的（远端调用会被拒 TOOL_NOT_EXPOSED）:");
             foreach (var t in WellKnownTools.All.Except(WellKnownTools.ExposedByRuntime)) Console.WriteLine("  " + t);
+            return 0;
+        }
+
+        case "attach":
+        {
+            // 把本机一个 WB 实例接进这份技能：名字 → 它自己的运行时端点。
+            // 只给名字时自动找「带这个名字的端点」（face-<名字>.sock / <名字>/face.sock / <名字>.sock）
+            // —— 同机多实例各有各的端点文件，才不撞。
+            if (rest.Length < 1)
+            {
+                Console.Error.WriteLine("用法: rtf attach <实例名> [face.sock 路径] [--token face.token 路径]");
+                return 2;
+            }
+            var iname = rest[0];
+            string? tok = null;
+            string? explicitSock = null;
+            for (var i = 1; i < rest.Length; i++)
+            {
+                if (rest[i] == "--token" && i + 1 < rest.Length) { tok = rest[i + 1]; i++; continue; }
+                if (explicitSock is null && !rest[i].StartsWith("--")) explicitSock = rest[i];
+            }
+
+            string? sock = explicitSock;
+            if (sock is null)
+            {
+                var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+                var dir = Path.Combine(home, ".agentruntime", "remote-tool");
+                var cands = new[]
+                {
+                    Path.Combine(dir, "face-" + iname + ".sock"),
+                    Path.Combine(dir, iname, "face.sock"),
+                    Path.Combine(dir, iname + ".sock"),
+                };
+                sock = cands.FirstOrDefault(File.Exists);
+                if (sock is null)
+                {
+                    Console.Error.WriteLine("没找到名为 " + iname + " 的本机端点（找过：" + string.Join(" · ", cands) + "）。");
+                    Console.Error.WriteLine("可以显式给路径：rtf attach " + iname + " <face.sock 路径>");
+                    return 2;
+                }
+                Console.WriteLine("自动找到端点: " + sock);
+            }
+            if (!File.Exists(sock))
+            {
+                Console.Error.WriteLine("端点不存在: " + sock + "（先让这个 WB 进去远程工具面）");
+                return 2;
+            }
+            var inst = InstanceRegistry.Attach(storePath, iname, sock, tok, Environment.MachineName);
+            Console.WriteLine("已接入实例 " + inst.Name + " → " + inst.SocketPath);
+            return 0;
+        }
+
+        case "detach":
+        {
+            if (rest.Length < 1) { Console.Error.WriteLine("用法: rtf detach <实例名>"); return 2; }
+            var ok = InstanceRegistry.Detach(storePath, rest[0]);
+            Console.WriteLine(ok ? "已移除实例 " + rest[0] : "名册里没有实例 " + rest[0]);
+            return ok ? 0 : 1;
+        }
+
+        case "instances":
+        {
+            var snap = InstanceRegistry.Load(storePath);
+            Console.WriteLine("实例名册: " + InstanceRegistry.PathForState(storePath));
+            if (snap.Instances.Length == 0)
+            {
+                Console.WriteLine("（还没有接入任何 WB 实例；用 rtf attach <实例名> <face.sock>）");
+                return 0;
+            }
+            foreach (var it in snap.Instances)
+                Console.WriteLine("  · " + it.Name + " → " + it.SocketPath + (File.Exists(it.SocketPath) ? "" : "（端点不在了）"));
             return 0;
         }
 

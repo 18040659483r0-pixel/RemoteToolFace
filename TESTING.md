@@ -9,7 +9,7 @@ cd software-company/e_skill/RemoteToolFace
 dotnet run --project SelfTest/SelfTest.csproj -c Release
 ```
 
-判据：末尾 --- PASS 55 · FAIL 0 ---
+判据：末尾 --- PASS 58 · FAIL 0 ---
 
 覆盖：配对与状态机、两道闸（身份/授权）、信封往返、实例身份（WB-AGENT 名 + 配对码）、一对多（对端名册、逐端授权、逐端统计）、runtime 失败回执原样带回、端点不可用时如实报错。
 
@@ -54,6 +54,32 @@ dotnet run --project SelfTest/SelfTest.csproj -c Release
 令牌校验：请求的 token 属性必须等于 face.token 内容，否则回 BAD_TOKEN。
 
 替身只需实现五个基础工具：read（读文件）、list（列目录）、write（写文件）、edit（替换文本）、exec（/bin/sh -c 跑命令，输出 + exit=N）。
+
+## 五、四角色隔离实测：A 控 C、B 控 D（A/B 同机、C/D 同机）
+
+为什么单测这一场：两个控制端挤在同一台机器上时机器名相同；若不加区分，受控端会把 A 和 B 认成同一个人 —— 谁配对过，另一个也能用。
+
+隔离方式：
+
+- C、D（受控端）：各自独立的 HOME（各自 .agentruntime/remote-tool/face.sock 与 face.token）、各自 RTF_GATE_FILE、各自端口 19661 / 19662；
+- A、B（控制端）：各自 RTF_GATE_FILE / RTF_PEERS_FILE，调用时 --as wb-a / --as wb-b 自报姓名。
+
+步骤：
+
+1. 起两个替身受控端端点（C 一个 HOME、D 一个 HOME）—— 见第三节；两份替身要用编译好的同一个 dll（别用 dotnet run 边编边跑，两份会撞编译缓存）
+2. C、D 各起受控端：rtf serve --no-ui --port 19661 --agent wb-c --code 333333（D 用 19662 / wb-d / 444444）
+3. 配对：rtf call 127.0.0.1:19661 pair 短码 --as wb-a --agent wb-c --code 333333；B 对 D 同理，用 --as wb-b
+4. 各开各的闸：rtf open --tools read,list,write,edit,exec --peer wb-a（D 用 --peer wb-b）
+5. A 逐条调 C 的五个基础工具（带 --as wb-a --agent wb-c --code 333333）；B 逐条调 D
+
+判据（2026-12-16 实测全过）：
+
+- A→C 五个工具（read / list / write / edit / exec）逐条 rc=0；B→D 同样五条全 rc=0
+- B→C、A→D 都被拒：NOT_PAIRED（退出码 11）
+- 错配对码 BAD_CODE（退出码 20）· 错实例名 AGENT_MISMATCH（退出码 19）
+- 控制端不带 --as（退回机器名）→ NOT_PAIRED，说明名字确实分开了
+- C 的名册只有 wb-a、D 的名册只有 wb-b，各自统计只记自己的 5 次成功
+- 收尾：两个端口释放、替身进程已停、临时目录入废纸篓
 
 ## 四、常见问题
 

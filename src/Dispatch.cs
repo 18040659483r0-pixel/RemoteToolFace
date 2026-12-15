@@ -51,8 +51,23 @@ public static class Dispatch
                 break;
 
             case Envelope.Kinds.Request:
-                result = await HandleRequestAsync(req, gate, face ?? new RemoteFaceClient(), storePath, ct);
+            {
+                // 路由：同一台电脑上多个 WB 实例共用这一份技能 —— 按「目标实例名」找它自己的端点。
+                // 没点名就走旧行为（默认端点），单个实例的老用法不变。
+                IFaceClient target;
+                if (face is not null) target = face;
+                else if (!string.IsNullOrEmpty(req.Instance))
+                {
+                    var inst = InstanceRegistry.Find(storePath, req.Instance);
+                    if (inst is null)
+                        return Error(req, "UNKNOWN_INSTANCE",
+                            $"本机没有接入名为 {req.Instance} 的 WB 实例（先 rtf attach {req.Instance} …）");
+                    target = new RemoteFaceClient(inst.SocketPath, inst.TokenPath);
+                }
+                else target = new RemoteFaceClient();
+                result = await HandleRequestAsync(req, gate, target, storePath, ct);
                 break;
+            }
 
             case Envelope.Kinds.Ping:
                 // 探询：无副作用 —— 不执行工具、不改闸门状态、不重新配对。

@@ -6,7 +6,7 @@
 
 > **Built for WhiteBox.** This is a skill for WhiteBox, a specific agent runtime: it assumes WhiteBox's tool protocol and its remote-control model. Other agent frameworks may borrow the ideas, but the code will not run without adaptation.
 
-> **Status: v1.4.0 (beta)** — the API and error codes may still change.
+> **Status: v1.5.0 (beta)** — the API and error codes may still change.
 
 ## What it is
 
