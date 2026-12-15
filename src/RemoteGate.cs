@@ -74,13 +74,27 @@ public static class WellKnownTools
 /// ② 工具授权（能用哪几个工具）—— Open(grants)
 /// ③ 执行范围（碰得到哪些目录 / 命令）—— 由 runtime 判，本层不管
 /// </summary>
+/// <summary>一个已配对的对端：自己的授权、自己的开关（一对多）。</summary>
+public sealed class GatePeer
+{
+    public string Node { get; init; } = "";
+    public ToolGrant Grants { get; set; } = ToolGrant.None;
+    public bool Open { get; set; }
+
+    // 按对端各自的调用统计（谁调了几次 · 最近用什么工具 · 成没成）
+    public long CallCount { get; set; }
+    public string? LastTool { get; set; }
+    public bool LastOk { get; set; }
+    public string? LastErrorCode { get; set; }
+    public string? LastSeenAt { get; set; }
+}
+
 public sealed class RemoteGate
 {
     private readonly object _lock = new();
     private GateState _state = GateState.Unpaired;
-    private string? _pairedNode;
+    private readonly Dictionary<string, GatePeer> _peers = new(StringComparer.Ordinal);
     private PairingSession? _pending;
-    private ToolGrant _grants = ToolGrant.None;
 
     // 跨 session 续连用的工作状况（只在内存里，Snapshot 时随状态落盘）
     private string? _peerEndpoint;
@@ -91,10 +105,39 @@ public sealed class RemoteGate
     private long _callCount;
     private string? _servingAt;
     private DateTimeOffset? _servingSince;
+    private string? _agentName;
+    private string? _pairCode;
 
-    public GateState State { get { lock (_lock) return _state; } }
-    public string? PairedNode { get { lock (_lock) return _pairedNode; } }
-    public ToolGrant Grants { get { lock (_lock) return _grants; } }
+    public GateState State
+    {
+        get
+        {
+            lock (_lock)
+            {
+                if (_state == GateState.AwaitingPairing) return GateState.AwaitingPairing;
+                if (_peers.Count == 0) return _state == GateState.Revoked ? GateState.Revoked : GateState.Unpaired;
+                return _peers.Values.Any(p => p.Open) ? GateState.PairedOpen : GateState.PairedButClosed;
+            }
+        }
+    }
+
+    /// <summary>已配对的对端（一对多：一台 WB 可同时被多个控制端配对）。</summary>
+    public string[] PairedNodes { get { lock (_lock) return _peers.Keys.ToArray(); } }
+
+    /// <summary>兼容旧接口：第一个已配对端。</summary>
+    public string? PairedNode { get { lock (_lock) return _peers.Count == 0 ? null : _peers.Keys.First(); } }
+
+    /// <summary>兼容旧接口：所有已配对端的授权合并。</summary>
+    public ToolGrant Grants
+    {
+        get
+        {
+            lock (_lock)
+                return new ToolGrant(_peers.Values.SelectMany(p => p.Grants.Tools).Distinct().ToArray());
+        }
+    }
+
+    public bool IsPaired(string node) { lock (_lock) return _peers.ContainsKey(node); }
 
     public PairingSession BeginPairing(TimeSpan? ttl = null)
     {
@@ -116,57 +159,77 @@ public sealed class RemoteGate
             var r = _pending.TryAccept(code);
             if (r == PairingResult.Accepted)
             {
-                _pairedNode = fromNode;
+                // 一对多：新增对端，不再顶掉已有对端；新对端默认关着，等本机开闸
+                _peers[fromNode] = new GatePeer { Node = fromNode };
                 _state = GateState.PairedButClosed;
                 _pending = null;
             }
             else if (r is PairingResult.Expired or PairingResult.LockedOut)
             {
                 _pending = null;
-                _state = GateState.Unpaired;
+                _state = _peers.Count > 0 ? GateState.PairedButClosed : GateState.Unpaired;
             }
             return r;
         }
     }
 
-    public void Open(ToolGrant grants)
+    /// <summary>开闸：node 为空 = 对全部已配对端开闸；给 node = 只开那一个。</summary>
+    public void Open(ToolGrant grants, string? node = null)
     {
         lock (_lock)
         {
-            if (_state != GateState.PairedButClosed)
-                throw new InvalidOperationException($"当前 {_state}，不能打开");
-            _grants = grants;
-            _state = GateState.PairedOpen;
+            if (_peers.Count == 0) throw new InvalidOperationException($"当前 {State}，不能打开");
+            if (node is null)
+            {
+                foreach (var p in _peers.Values) { p.Grants = grants; p.Open = true; }
+            }
+            else
+            {
+                if (!_peers.TryGetValue(node, out var p)) throw new InvalidOperationException($"对端 {node} 未配对");
+                p.Grants = grants; p.Open = true;
+            }
         }
     }
 
-    public void Close()
+    /// <summary>关闸：node 为空 = 全部关。</summary>
+    public void Close(string? node = null)
     {
         lock (_lock)
         {
-            if (_state == GateState.PairedOpen) _state = GateState.PairedButClosed;
+            if (node is null) { foreach (var p in _peers.Values) p.Open = false; }
+            else if (_peers.TryGetValue(node, out var p)) p.Open = false;
         }
     }
 
-    public void Revoke()
+    /// <summary>撤销：node 为空 = 全部撤销（回到 Revoked）；给 node = 只撤那一个。</summary>
+    public void Revoke(string? node = null)
     {
         lock (_lock)
         {
-            _pairedNode = null;
-            _grants = ToolGrant.None;
-            _pending = null;
-            _state = GateState.Revoked;
+            if (node is null)
+            {
+                _peers.Clear();
+                _pending = null;
+                _state = GateState.Revoked;
+            }
+            else
+            {
+                _peers.Remove(node);
+                if (_peers.Count == 0) _state = GateState.Revoked;
+            }
         }
     }
 
-    /// <summary>
-    /// 某个工具能不能用：已开 + 在授权清单里。
-    /// 这里只判「这个对端有没有资格用这个工具」，
-    /// 「这个工具能不能碰这个路径」由 runtime 判 —— 一处实现，不分叉。
-    /// </summary>
+    /// <summary>某个工具能不能用：任一已配对端已开闸 + 在授权清单里。</summary>
     public bool AllowsTool(string tool)
     {
-        lock (_lock) return _state == GateState.PairedOpen && _grants.Allows(tool);
+        lock (_lock) return _peers.Values.Any(p => p.Open && p.Grants.Allows(tool));
+    }
+
+    /// <summary>指定对端能不能用这个工具。</summary>
+    public bool AllowsTool(string node, string tool)
+    {
+        lock (_lock) return _peers.TryGetValue(node, out var p) && p.Open && p.Grants.Allows(tool);
     }
 
     /// <summary>serve 启动时写入：窗口据此显示「正在监听 地址:端口」。</summary>
@@ -187,6 +250,21 @@ public sealed class RemoteGate
         lock (_lock) return (_servingAt, _servingSince);
     }
 
+    /// <summary>本实例身份（WB-AGENT 名称 + 配对码）；未设过为空。</summary>
+    public (string? Agent, string? Code) Identity()
+    {
+        lock (_lock) return (_agentName, _pairCode);
+    }
+
+    public string? AgentName { get { lock (_lock) return _agentName; } }
+    public string? PairCode { get { lock (_lock) return _pairCode; } }
+
+    /// <summary>设定本实例身份（rtf serve --agent --code 调）。</summary>
+    public void SetIdentity(string agent, string? code)
+    {
+        lock (_lock) { _agentName = agent; _pairCode = code; }
+    }
+
     /// <summary>记录一次成功通信：对端是谁、什么时候。写盘后新 session 立刻可读。</summary>
     public void RecordSeen(string endpoint, DateTimeOffset at)
     {
@@ -197,8 +275,11 @@ public sealed class RemoteGate
         }
     }
 
-    /// <summary>记录一次工具调用的结果 —— 这是「上次做到哪」的核心，续连靠它。</summary>
-    public void RecordCall(string tool, bool ok, string? errorCode, DateTimeOffset at)
+    /// <summary>
+    /// 记录一次工具调用的结果 —— 这是「上次做到哪」的核心，续连靠它。
+    /// node 给了且在对端名册里时，同时记进「这个对端自己的统计」（一对多要分得清是谁调的）。
+    /// </summary>
+    public void RecordCall(string tool, bool ok, string? errorCode, DateTimeOffset at, string? node = null)
     {
         lock (_lock)
         {
@@ -207,7 +288,25 @@ public sealed class RemoteGate
             _lastErrorCode = ok ? null : errorCode;
             _lastSeenAt = at;
             if (ok) _callCount++;
+
+            if (node is not null && _peers.TryGetValue(node, out var peer))
+            {
+                peer.LastTool = tool;
+                peer.LastOk = ok;
+                peer.LastErrorCode = ok ? null : errorCode;
+                peer.LastSeenAt = at.ToString("O");
+                if (ok) peer.CallCount++;
+            }
         }
+    }
+
+    /// <summary>每个对端各自的调用统计（供命令行与窗口展示）。</summary>
+    public (string Node, long Calls, string? LastTool, bool LastOk, string? LastError)[] PeerStats()
+    {
+        lock (_lock)
+            return _peers.Values
+                .Select(p => (p.Node, p.CallCount, p.LastTool, p.LastOk, p.LastErrorCode))
+                .ToArray();
     }
 
     /// <summary>工作状况快照（只读，给命令行汇报用）。</summary>
@@ -224,8 +323,19 @@ public sealed class RemoteGate
             return new GateSnapshot
             {
                 State = _state.ToString(),
-                PairedNode = _pairedNode,
-                Grants = GrantDto.From(_grants),
+                PairedNode = PairedNode,
+                Grants = GrantDto.From(Grants),
+                PairedPeers = _peers.Values.Select(p => new PairedPeerDto
+                {
+                    Node = p.Node,
+                    Open = p.Open,
+                    Grants = GrantDto.From(p.Grants),
+                    CallCount = p.CallCount,
+                    LastTool = p.LastTool,
+                    LastOk = p.LastOk,
+                    LastErrorCode = p.LastErrorCode,
+                    LastSeenAt = p.LastSeenAt,
+                }).ToArray(),
                 PendingCode = _pending?.Code,
                 PendingExpiresAt = _pending?.ExpiresAt.ToString("O"),
                 PendingAttemptsLeft = _pending?.AttemptsLeft ?? 0,
@@ -237,6 +347,8 @@ public sealed class RemoteGate
                 CallCount = _callCount,
                 ServingAt = _servingAt,
                 ServingSince = _servingSince?.ToString("O"),
+                AgentName = _agentName,
+                PairCode = _pairCode,
             };
         }
     }
@@ -245,8 +357,27 @@ public sealed class RemoteGate
     {
         var g = new RemoteGate();
         if (Enum.TryParse<GateState>(s.State, out var state)) g._state = state;
-        g._pairedNode = s.PairedNode;
-        g._grants = s.Grants.ToGrant();
+        if (s.PairedPeers.Length > 0)
+        {
+            foreach (var p in s.PairedPeers)
+                if (!string.IsNullOrEmpty(p.Node))
+                    g._peers[p.Node] = new GatePeer
+                    {
+                        Node = p.Node, Open = p.Open, Grants = p.Grants.ToGrant(),
+                        CallCount = p.CallCount, LastTool = p.LastTool, LastOk = p.LastOk,
+                        LastErrorCode = p.LastErrorCode, LastSeenAt = p.LastSeenAt,
+                    };
+        }
+        else if (!string.IsNullOrEmpty(s.PairedNode))
+        {
+            // 旧状态文件（一对一）：把那个对端折进来
+            g._peers[s.PairedNode!] = new GatePeer
+            {
+                Node = s.PairedNode!,
+                Open = s.State == nameof(GateState.PairedOpen),
+                Grants = s.Grants.ToGrant(),
+            };
+        }
 
         if (!string.IsNullOrEmpty(s.PendingCode)
             && DateTimeOffset.TryParse(s.PendingExpiresAt, out var exp))
@@ -262,6 +393,8 @@ public sealed class RemoteGate
         g._callCount = s.CallCount;
         g._servingAt = s.ServingAt;
         g._servingSince = DateTimeOffset.TryParse(s.ServingSince, out var sv) ? sv : null;
+        g._agentName = s.AgentName;
+        g._pairCode = s.PairCode;
         return g;
     }
 }

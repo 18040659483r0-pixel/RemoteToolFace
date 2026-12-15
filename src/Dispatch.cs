@@ -22,6 +22,27 @@ public static class Dispatch
     {
         var gate = GateStore.Load(storePath);
 
+        // 实例身份闸：本实例设了 WB-AGENT 名字时，每条非探询请求都必须带对的名字与配对码。
+        // 同一主机上跑多个 WB 实例时，靠它精确连到「你想找的那一个」，而不是撞上端口上的另一个。
+        if (!string.IsNullOrEmpty(gate.AgentName) && req.Kind != Envelope.Kinds.Ping)
+        {
+            if (!string.Equals(req.Agent, gate.AgentName, StringComparison.Ordinal))
+            {
+                gate.RecordCall("(identity)", false, "AGENT_MISMATCH", DateTimeOffset.Now);
+                SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
+                    subject: "(identity)", peer: req.From,
+                    detail: "实例名不符：本实例 " + gate.AgentName + "，请求找 " + req.Agent, ok: false);
+                return Error(req, "AGENT_MISMATCH", "实例名不符：本实例 " + gate.AgentName + "，你找的是 " + req.Agent);
+            }
+            if (!string.Equals(req.Code, gate.PairCode, StringComparison.Ordinal))
+            {
+                gate.RecordCall("(identity)", false, "BAD_CODE", DateTimeOffset.Now);
+                SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
+                    subject: "(identity)", peer: req.From, detail: "配对码不符", ok: false);
+                return Error(req, "BAD_CODE", "配对码不符");
+            }
+        }
+
         Envelope result;
         switch (req.Kind)
         {
@@ -72,6 +93,7 @@ public static class Dispatch
             new XElement("Version", version),
             new XElement("Protocol", "1"),
             new XElement("State", gate.State.ToString()));
+        if (!string.IsNullOrEmpty(gate.AgentName)) x.Add(new XElement("Agent", gate.AgentName));
 
         // 授权清单只给已配对的对端 —— 未配对者无权知道这台机器开了哪些工具。
         if (gate.State is GateState.PairedOpen or GateState.PairedButClosed)
@@ -95,7 +117,7 @@ public static class Dispatch
         Envelope req, RemoteGate gate, IFaceClient face, string storePath, CancellationToken ct)
     {
         // ① 身份闸
-        if (!string.Equals(req.From, gate.PairedNode, StringComparison.Ordinal))
+        if (!gate.IsPaired(req.From))
         {
             gate.RecordCall("(request)", false, "NOT_PAIRED", DateTimeOffset.Now);
             SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
@@ -115,9 +137,9 @@ public static class Dispatch
             return Error(req, "BAD_REQUEST", "call 里缺少 name");
 
         // ② 工具授权闸：直接按真实工具名判
-        if (!gate.AllowsTool(tool))
+        if (!gate.AllowsTool(req.From, tool))
         {
-            gate.RecordCall(tool, false, "TOOL_NOT_GRANTED", DateTimeOffset.Now);
+            gate.RecordCall(tool, false, "TOOL_NOT_GRANTED", DateTimeOffset.Now, req.From);
             SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
                 subject: tool, peer: req.From, detail: "未对本节点授权", ok: false);
             return Error(req, "TOOL_NOT_GRANTED", $"工具 {tool} 未对本节点授权");
@@ -125,7 +147,7 @@ public static class Dispatch
 
         // ③ 原样转给 runtime：外露与否、范围允不允许，都由它判
         var reply = await face.CallAsync($"RemoteToolFace/{req.From}", call, ct);
-        gate.RecordCall(tool, reply.Ok, reply.ErrorCode, DateTimeOffset.Now);
+        gate.RecordCall(tool, reply.Ok, reply.ErrorCode, DateTimeOffset.Now, req.From);
         SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolCalled,
             subject: tool, peer: req.From,
             detail: reply.Ok ? (reply.Output.Length > 120 ? reply.Output[..120] + "…" : reply.Output) : reply.ErrorMessage,

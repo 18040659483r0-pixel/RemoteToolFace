@@ -7,47 +7,47 @@
   "targets": {
     ".NETCoreApp,Version=v10.0": {},
     ".NETCoreApp,Version=v10.0/osx-arm64": {
-      "rtf/1.0.2": {
+      "rtf/1.4.0": {
         "dependencies": {
-          "RemoteToolFace": "1.0.1"
+          "RemoteToolFace": "1.4.0"
         },
         "runtime": {
           "rtf.dll": {}
         }
       },
-      "RemoteToolFace/1.0.1": {
+      "RemoteToolFace/1.4.0": {
         "dependencies": {
-          "SecureLink": "1.0.1"
+          "SecureLink": "1.4.0"
         },
         "runtime": {
           "RemoteToolFace.dll": {
-            "assemblyVersion": "1.0.1.0",
-            "fileVersion": "1.0.1.0"
+            "assemblyVersion": "1.4.0.0",
+            "fileVersion": "1.4.0.0"
           }
         }
       },
-      "SecureLink/1.0.1": {
+      "SecureLink/1.4.0": {
         "runtime": {
           "SecureLink.dll": {
-            "assemblyVersion": "1.0.1.0",
-            "fileVersion": "1.0.1.0"
+            "assemblyVersion": "1.4.0.0",
+            "fileVersion": "1.4.0.0"
           }
         }
       }
     }
   },
   "libraries": {
-    "rtf/1.0.2": {
+    "rtf/1.4.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
     },
-    "RemoteToolFace/1.0.1": {
+    "RemoteToolFace/1.4.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
     },
-    "SecureLink/1.0.1": {
+    "SecureLink/1.4.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""

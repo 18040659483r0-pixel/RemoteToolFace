@@ -202,5 +202,91 @@ Check("撤销后读回是空的", g6.State == GateState.Revoked && g6.Grants.Too
 File.Delete(store);
 
 Console.WriteLine();
+Console.WriteLine("=== 十一、一对多：一台 WB 同时被多个控制端配对 ===");
+{
+    var gm = new RemoteGate();
+    var sm1 = gm.BeginPairing(); gm.AcceptCode("B-node", sm1.Code);
+    var sm2 = gm.BeginPairing(); gm.AcceptCode("C-node", sm2.Code);
+    Check("两个对端都记住", gm.PairedNodes.Length == 2 && gm.IsPaired("B-node") && gm.IsPaired("C-node"));
+    gm.Open(new ToolGrant(["read"]), "B-node");
+    gm.Open(new ToolGrant(["exec"]), "C-node");
+    Check("B 授权 read、未授权 exec", gm.AllowsTool("B-node", "read") && !gm.AllowsTool("B-node", "exec"));
+    Check("C 授权 exec、未授权 read", gm.AllowsTool("C-node", "exec") && !gm.AllowsTool("C-node", "read"));
+    gm.Close("B-node");
+    Check("关 B 不影响 C", !gm.AllowsTool("B-node", "read") && gm.AllowsTool("C-node", "exec"));
+    gm.Revoke("C-node");
+    Check("撤 C 后 B 仍在", gm.IsPaired("B-node") && gm.PairedNodes.Length == 1);
+    gm.Revoke();
+    Check("全撤后名单为空", gm.PairedNodes.Length == 0 && gm.State == GateState.Revoked);
+}
+
+Console.WriteLine();
+Console.WriteLine("=== 十、实例身份（WB-AGENT 名称 + 配对码）===");
+{
+    var idStore = Path.Combine(Path.GetTempPath(), "rtf-id-" + Guid.NewGuid().ToString("N") + ".xml");
+    var gid = new RemoteGate();
+    var sid = gid.BeginPairing();
+    gid.AcceptCode("A-node", sid.Code);
+    gid.Open(ToolGrant.All);
+    gid.SetIdentity("wb-a", "123456");
+    GateStore.Save(idStore, gid);
+
+    var idFake = new FakeFaceClient();
+    var reqOk = Envelope.New(Envelope.Kinds.Request, "A-node", "server",
+        new XElement("call", new XElement("name", "read"), new XElement("path", "/etc/hosts")).ToString());
+    reqOk.Agent = "wb-a"; reqOk.Code = "123456";
+    var resOk = await Dispatch.HandleAsync(reqOk, idStore, idFake);
+    Check("实例名与配对码都对 → 放行", !resOk.Payload.Contains("AGENT_MISMATCH") && !resOk.Payload.Contains("BAD_CODE"));
+
+    var reqAgent = Envelope.New(Envelope.Kinds.Request, "A-node", "server",
+        new XElement("call", new XElement("name", "read"), new XElement("path", "/etc/hosts")).ToString());
+    reqAgent.Agent = "wb-b"; reqAgent.Code = "123456";
+    var fakeA = new FakeFaceClient();
+    var resAgent = await Dispatch.HandleAsync(reqAgent, idStore, fakeA);
+    Check("实例名不符被拒（AGENT_MISMATCH）", resAgent.Payload.Contains("AGENT_MISMATCH"));
+    Check("实例名不符不转发给 runtime", fakeA.Sent.Count == 0);
+
+    var reqCode = Envelope.New(Envelope.Kinds.Request, "A-node", "server",
+        new XElement("call", new XElement("name", "read"), new XElement("path", "/etc/hosts")).ToString());
+    reqCode.Agent = "wb-a"; reqCode.Code = "000000";
+    var fakeC = new FakeFaceClient();
+    var resCode = await Dispatch.HandleAsync(reqCode, idStore, fakeC);
+    Check("配对码不符被拒（BAD_CODE）", resCode.Payload.Contains("BAD_CODE"));
+
+    File.Delete(idStore);
+}
+
+Console.WriteLine();
+Console.WriteLine("=== 十二、按对端统计（谁调了几次 · 最近用什么工具）===");
+{
+    var stStore = Path.Combine(Path.GetTempPath(), "rtf-stat-" + Guid.NewGuid().ToString("N") + ".xml");
+    var gs = new RemoteGate();
+    var ss1 = gs.BeginPairing(); gs.AcceptCode("B-node", ss1.Code);
+    var ss2 = gs.BeginPairing(); gs.AcceptCode("C-node", ss2.Code);
+    gs.Open(ToolGrant.All);
+    GateStore.Save(stStore, gs);
+
+    var fakeS = new FakeFaceClient();
+    var reqB = Envelope.New(Envelope.Kinds.Request, "B-node", "server",
+        new XElement("call", new XElement("name", "read"), new XElement("path", "/etc/hosts")).ToString());
+    await Dispatch.HandleAsync(reqB, stStore, fakeS);
+    var reqC = Envelope.New(Envelope.Kinds.Request, "C-node", "server",
+        new XElement("call", new XElement("name", "list"), new XElement("path", "/tmp")).ToString());
+    await Dispatch.HandleAsync(reqC, stStore, fakeS);
+
+    var stats = GateStore.Load(stStore).PeerStats();
+    string? bTool = null, cTool = null; long bCalls = 0, cCalls = 0;
+    foreach (var s in stats)
+    {
+        if (s.Node == "B-node") { bTool = s.LastTool; bCalls = s.Calls; }
+        if (s.Node == "C-node") { cTool = s.LastTool; cCalls = s.Calls; }
+    }
+    Check("B 的统计记的是 read", bTool == "read");
+    Check("C 的统计记的是 list", cTool == "list");
+    Check("成功次数各记各的（B=1 / C=1）", bCalls == 1 && cCalls == 1);
+    File.Delete(stStore);
+}
+
+Console.WriteLine();
 Console.WriteLine("--- PASS " + pass + " · FAIL " + fail + " ---");
 return fail == 0 ? 0 : 1;

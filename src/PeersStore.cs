@@ -27,6 +27,8 @@ public sealed class PeerRecord
     [XmlAttribute("platform")] public string Platform { get; set; } = "";
     /// <summary>版本握手：对端工具版本（如 1.0.4）—— 调用前就能看出「对面还是旧版」。</summary>
     [XmlAttribute("version")] public string Version { get; set; } = "";
+    /// <summary>对端实例名（WB-AGENT）；探询 Pong 里带回来。</summary>
+    [XmlAttribute("agent")] public string Agent { get; set; } = "";
 }
 
 /// <summary>

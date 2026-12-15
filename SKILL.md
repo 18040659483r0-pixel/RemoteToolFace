@@ -50,6 +50,41 @@ rtf call <对端IP:端口> exec command "uname -s"
 rtf call <对端IP:端口> web_fetch url https://example.com
 ```
 
+## 多实例身份：WB-AGENT 名称 + 配对码（2026-12-15 新增）
+
+同一台主机上可能同时跑多个 WB 实例。`IP:端口` 不够 —— 再加两样：
+
+- **实例名**（`--agent`）与 **配对码**（`--code`）：被控端 `rtf serve` 时设定，控制端调用时随信封带上；
+- 对不上就拒：`AGENT_MISMATCH`（退出码 19）· `BAD_CODE`（退出码 20）。
+
+**被控端**：
+
+```
+rtf serve --bind <IP> --port 8787 --agent wb-mac-1 --code 123456
+```
+
+不给 `--code` 会自动生成六位数字并在启动时打印。设了 `--agent` 后，每条非探询请求都必须带对的名字与配对码（探询 ping 不受限 —— 它无副作用）。
+
+**控制端**：
+
+```
+rtf call <对端IP:端口> read path /etc/hosts --agent wb-mac-1 --code 123456
+rtf batch <对端IP:端口> --file calls.xml --agent wb-mac-1 --code 123456
+```
+
+不填 `--agent` = 旧行为（不校验）。
+
+## 一对多：一台 WB 同时被多个控制端配对使用（2026-12-16 新增 · v1.3.0）
+
+以前闸门只记**一个**已配对端、**一张**授权表 —— 第二个控制端来配对会把第一个顶掉。现在改成对端名册：每个对端有自己的授权、自己的开关。
+
+- `rtf accept <对端标识> <短码>` —— 可反复执行，逐个往名册里加对端；
+- `rtf open --tools read,exec [--peer 对端]` —— 不给 `--peer` = 对全部已配对端开闸（同一份授权）；给 `--peer` = 只开那一个，授权也只给它；
+- `rtf close [--peer 对端]` / `rtf revoke [--peer 对端]` —— 同样可指定单个对端，不给就对全部；
+- 请求进来时按 **这个对端自己** 的授权表判（B 有 read 不等于 C 也有）；
+- `rtf status` 的「已配对端」会列出全部对端与数量，并**逐个给出该对端自己的统计**（成功几次 · 最近用什么工具 · 成没成）；窗口里同样逐行显示；
+- 窗口（`rtf ui`）里「已配对端」逐个显示：`对端名 · 已开闸/未开闸 · 它自己的授权`；另加「我连过的对端」一栏（控制端视角列出多个）。
+
 ## 工具名是 WB 的真实名字，不是分类
 
 **远端能调的十个**：
@@ -101,6 +136,8 @@ rtf call <对端IP:端口> web_fetch url https://example.com
 | 14 | 工具跑了但失败（TOOL_FAILED） |
 | 15 | 越出允许范围（SCOPE_DENIED） |
 | 17 | 本机规则拒绝（POLICY_DENIED） |
+| 19 | 实例名不符（AGENT_MISMATCH） |
+| 20 | 配对码不符（BAD_CODE） |
 | 1 | 其它失败 |
 
 **不要**在 `rtf call` 后面接 `| head` —— 那样退出码会变成 head 的 0，远端失败会显示成功。

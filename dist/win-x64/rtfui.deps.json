@@ -7,12 +7,12 @@
   "targets": {
     ".NETCoreApp,Version=v10.0": {},
     ".NETCoreApp,Version=v10.0/win-x64": {
-      "rtfui/1.0.2": {
+      "rtfui/1.1.1": {
         "dependencies": {
           "Avalonia": "11.3.22",
           "Avalonia.Desktop": "11.3.22",
           "Avalonia.Themes.Fluent": "11.3.22",
-          "RemoteToolFace": "1.0.1",
+          "RemoteToolFace": "1.1.1",
           "SkillUi": "1.0.0"
         },
         "runtime": {
@@ -229,22 +229,22 @@
           }
         }
       },
-      "RemoteToolFace/1.0.1": {
+      "RemoteToolFace/1.1.1": {
         "dependencies": {
-          "SecureLink": "1.0.1"
+          "SecureLink": "1.1.1"
         },
         "runtime": {
           "RemoteToolFace.dll": {
-            "assemblyVersion": "1.0.1.0",
-            "fileVersion": "1.0.1.0"
+            "assemblyVersion": "1.1.1.0",
+            "fileVersion": "1.1.1.0"
           }
         }
       },
-      "SecureLink/1.0.1": {
+      "SecureLink/1.1.1": {
         "runtime": {
           "SecureLink.dll": {
-            "assemblyVersion": "1.0.1.0",
-            "fileVersion": "1.0.1.0"
+            "assemblyVersion": "1.1.1.0",
+            "fileVersion": "1.1.1.0"
           }
         }
       },
@@ -252,7 +252,8 @@
         "dependencies": {
           "Avalonia": "11.3.22",
           "Avalonia.Desktop": "11.3.22",
-          "Avalonia.Themes.Fluent": "11.3.22"
+          "Avalonia.Themes.Fluent": "11.3.22",
+          "SecureLink": "1.1.1"
         },
         "runtime": {
           "SkillUi.dll": {
@@ -264,7 +265,7 @@
     }
   },
   "libraries": {
-    "rtfui/1.0.2": {
+    "rtfui/1.1.1": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
@@ -381,12 +382,12 @@
       "path": "tmds.dbus.protocol/0.21.3",
       "hashPath": "tmds.dbus.protocol.0.21.3.nupkg.sha512"
     },
-    "RemoteToolFace/1.0.1": {
+    "RemoteToolFace/1.1.1": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
     },
-    "SecureLink/1.0.1": {
+    "SecureLink/1.1.1": {
       "type": "project",
       "serviceable": false,
       "sha512": ""

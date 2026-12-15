@@ -30,6 +30,12 @@ public sealed class Envelope
     [XmlElement("Payload")]
     public string Payload { get; set; } = "";
 
+    [XmlElement("Agent")]
+    public string Agent { get; set; } = "";
+
+    [XmlElement("Code")]
+    public string Code { get; set; } = "";
+
     public static class Kinds
     {
         public const string Handshake = "handshake";

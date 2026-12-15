@@ -68,6 +68,33 @@ public sealed class GateSnapshot
     /// <summary>监听启动时刻（ISO-8601）。</summary>
     [XmlElement("ServingSince")]
     public string? ServingSince { get; set; }
+
+    [XmlElement("AgentName")]
+    public string? AgentName { get; set; }
+
+    [XmlElement("PairCode")]
+    public string? PairCode { get; set; }
+
+    // ===== 多对端（一对多）=====
+    // 一台 WB 可同时被多个控制端配对使用：每个对端各有自己的授权与开关。
+    // 旧状态文件没有这一段 —— 读到时把旧的 PairedNode/Grants 折成一个对端。
+
+    [XmlArray("PairedPeers")]
+    [XmlArrayItem("Peer")]
+    public PairedPeerDto[] PairedPeers { get; set; } = [];
+}
+
+/// <summary>一个已配对的对端（名字 + 授权 + 是否已开闸）。</summary>
+public sealed class PairedPeerDto
+{
+    [XmlAttribute("node")] public string Node { get; set; } = "";
+    [XmlAttribute("open")] public bool Open { get; set; }
+    [XmlElement("Grants")] public GrantDto Grants { get; set; } = new();
+    [XmlAttribute("calls")] public long CallCount { get; set; }
+    [XmlAttribute("lastTool")] public string? LastTool { get; set; }
+    [XmlAttribute("lastOk")] public bool LastOk { get; set; }
+    [XmlAttribute("lastError")] public string? LastErrorCode { get; set; }
+    [XmlAttribute("lastSeen")] public string? LastSeenAt { get; set; }
 }
 
 /// <summary>

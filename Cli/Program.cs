@@ -84,7 +84,10 @@ try
             Console.WriteLine();
             Console.WriteLine("──────── [server] 别人连我（gate.xml）────────");
             Console.WriteLine("状态     : " + gate.State);
-            Console.WriteLine("已配对端 : " + (gate.PairedNode ?? "(无)"));
+            Console.WriteLine("已配对端 : " + (gate.PairedNodes.Length == 0 ? "(无)" : string.Join(" · ", gate.PairedNodes) + "（" + gate.PairedNodes.Length + " 个）"));
+            foreach (var (node, calls, lastTool, lastOk, lastErr) in gate.PeerStats())
+                Console.WriteLine("  · " + node + " —— 成功 " + calls + " 次"
+                    + (lastTool is null ? " · 还没调用过" : " · 最近 " + lastTool + (lastOk ? " 成功" : " 失败 " + (lastErr ?? ""))));
             Console.WriteLine("已授权工具: " + gate.Grants);
             var ws = gate.WorkStatus();
             Console.WriteLine("最近对端 : " + (ws.PeerEndpoint ?? "(还没通信过)"));
@@ -149,6 +152,8 @@ try
                         p.LastOk = "true";
                         p.LastError = "";
                         // 2026-12-06 · 版本握手：把对端平台与版本记进登记表
+                        var ag = (string?)x.Element("Agent");
+                        if (!string.IsNullOrEmpty(ag)) p.Agent = ag;
                         var plat = (string?)x.Element("Platform");
                         var ver = (string?)x.Element("Version");
                         if (!string.IsNullOrEmpty(plat)) p.Platform = plat;
@@ -261,19 +266,26 @@ try
                 return 2;
             }
 
+            string? openPeer = null;
+            for (var i = 0; i + 1 < rest.Length; i++)
+                if (rest[i] == "--peer") openPeer = rest[i + 1];
+
             var grant = new ToolGrant(tools);
-            gate.Open(grant);
+            gate.Open(grant, openPeer);
             GateStore.Save(storePath, gate);
             SecureLink.EventStore.Append(eventPath, SecureLink.EventKinds.GateOpened,
-                subject: "rtf open", detail: "已授权工具: " + grant);
-            Console.WriteLine("已打开");
+                subject: "rtf open", detail: "已授权工具: " + grant + (openPeer is null ? "" : " · 对端 " + openPeer));
+            Console.WriteLine(openPeer is null ? "已打开（全部已配对端）" : "已打开 · 对端 " + openPeer);
             Console.WriteLine("已授权工具: " + grant);
             return 0;
         }
 
         case "close":
         {
-            gate.Close();
+            string? closePeer = null;
+            for (var i = 0; i + 1 < rest.Length; i++)
+                if (rest[i] == "--peer") closePeer = rest[i + 1];
+            gate.Close(closePeer);
             GateStore.Save(storePath, gate);
             SecureLink.EventStore.Append(eventPath, SecureLink.EventKinds.GateClosed,
                 subject: "rtf close", detail: "状态 " + gate.State);
@@ -283,7 +295,10 @@ try
 
         case "revoke":
         {
-            gate.Revoke();
+            string? revokePeer = null;
+            for (var i = 0; i + 1 < rest.Length; i++)
+                if (rest[i] == "--peer") revokePeer = rest[i + 1];
+            gate.Revoke(revokePeer);
             GateStore.Save(storePath, gate);
             SecureLink.EventStore.Append(eventPath, SecureLink.EventKinds.GateRevoked,
                 subject: "rtf revoke", detail: "已撤销配对与授权");
@@ -298,7 +313,7 @@ try
                 Console.Error.WriteLine("用法: rtf read <路径> [偏移] [上限]");
                 return 2;
             }
-            if (gate.PairedNode is null)
+            if (gate.PairedNodes.Length == 0)
             {
                 Console.Error.WriteLine("尚未配对，无法走运行时执行。先 rtf pair 与 rtf accept 完成配对。");
                 return 2;
@@ -325,6 +340,12 @@ try
                 if (rest[i] == "--port" && int.TryParse(rest[i + 1], out var p)) port = p;
                 if (rest[i] == "--bind") bind = rest[i + 1];
             }
+            string? instanceAgent = null, instanceCode = null;
+            for (var i = 0; i + 1 < rest.Length; i++)
+            {
+                if (rest[i] == "--agent") instanceAgent = rest[i + 1];
+                if (rest[i] == "--code") instanceCode = rest[i + 1];
+            }
 
             // ── 第 0 步硬闸门：窗口没开就不许起服务 ──
             // 用 --no-ui 显式跳过会留痕；没有它，桌面上就看不见 —— 控 002 那次的教训。
@@ -347,6 +368,12 @@ try
 
             Console.WriteLine("[serve] 状态文件: " + storePath);
             Console.WriteLine("[serve] 绑定: " + bind + "（建议填局域网 IP 而不是 any，暴露面更小）");
+            if (!string.IsNullOrEmpty(instanceAgent))
+            {
+                instanceCode ??= new PairingSession().Code;
+                gate.SetIdentity(instanceAgent!, instanceCode);
+                Console.WriteLine("[serve] 实例名: " + instanceAgent + " · 配对码: " + instanceCode);
+            }
             gate.MarkServing(bind + ":" + port);
             GateStore.Save(storePath, gate);
             SecureLink.EventStore.Append(eventPath, SecureLink.EventKinds.ServeStarted,
@@ -403,6 +430,7 @@ try
             var endpoint = rest[0];
             var from = Environment.MachineName;
             var callSw = System.Diagnostics.Stopwatch.StartNew();
+            string? wantAgent = null, wantCode = null;
 
             // 2026-12-06 · OC 复盘 P0-2：输出由 CLI 自己负责截断，调用方不再需要 | head / ; echo 判成败。
             // 2026-12-06 · OC 复盘 P0-3：--request / --command-file 让含 $ | " < > 与中文路径的命令
@@ -425,6 +453,8 @@ try
                 if (rest[i] == "--request" && i + 1 < rest.Length) { requestFile = rest[i + 1]; i++; continue; }
                 if (rest[i] == "--shell" && i + 1 < rest.Length) { shellMode = rest[i + 1].ToLowerInvariant(); i++; continue; }
                 if (rest[i] == "--command-file" && i + 1 < rest.Length) { commandFile = rest[i + 1]; i++; continue; }
+                if (rest[i] == "--agent" && i + 1 < rest.Length) { wantAgent = rest[i + 1]; i++; continue; }
+                if (rest[i] == "--code" && i + 1 < rest.Length) { wantCode = rest[i + 1]; i++; continue; }
                 kept.Add(rest[i]);
             }
             rest = kept.ToArray();
@@ -543,6 +573,7 @@ try
                 outgoing = Envelope.New(Envelope.Kinds.Request, from, "server", call.ToString());
             }
 
+            if (wantAgent is not null) { outgoing.Agent = wantAgent; outgoing.Code = wantCode ?? ""; }
             await link.SendAsync(new MessageFrame(outgoing.Serialize()));
             var reply = await link.ReceiveAsync(TimeSpan.FromSeconds(60));
             if (reply is null) { Console.Error.WriteLine("60 秒内没有回包"); return 1; }
@@ -569,6 +600,8 @@ try
                 "BAD_TOKEN" => 16,
                 "POLICY_DENIED" => 17,
                 "TOOL_NOT_EXPOSED" => 18,
+                "AGENT_MISMATCH" => 19,
+                "BAD_CODE" => 20,
                 "" => env.Payload.Contains("<Error") ? 1 : 0,
                 _ => 1,
             };
@@ -652,10 +685,13 @@ try
             var batchEndpoint = rest[0];
             string? callsFile = null;
             var batchSummary = false;
+            string? batchAgent = null, batchCode = null;
             for (var i = 1; i < rest.Length; i++)
             {
                 if (rest[i] == "--file" && i + 1 < rest.Length) { callsFile = rest[i + 1]; i++; continue; }
                 if (rest[i] == "--summary") { batchSummary = true; continue; }
+                if (rest[i] == "--agent" && i + 1 < rest.Length) { batchAgent = rest[i + 1]; i++; continue; }
+                if (rest[i] == "--code" && i + 1 < rest.Length) { batchCode = rest[i + 1]; i++; continue; }
             }
             if (callsFile is null) { Console.Error.WriteLine("用法: rtf batch <host:port> --file <calls.xml> [--summary]"); return 2; }
 
@@ -677,6 +713,7 @@ try
                     await using var link = new PlaintextLink();
                     await link.ConnectAsync(batchEndpoint);
                     var env = Envelope.New(Envelope.Kinds.Request, Environment.MachineName, "server", call.ToString());
+                    if (batchAgent is not null) { env.Agent = batchAgent; env.Code = batchCode ?? ""; }
                     await link.SendAsync(new MessageFrame(env.Serialize()));
                     var rep = await link.ReceiveAsync(TimeSpan.FromSeconds(60));
                     if (rep is null) { item.SetAttributeValue("ok", "false"); item.SetAttributeValue("code", "NO_REPLY"); anyFail = true; }
