@@ -61,7 +61,7 @@
 |---|---|
 | `src/` | 三道闸、配对、分派、runtime 客户端、监听 |
 | `Cli/` | `rtf` 命令行 |
-| `SelfTest/` | 40 项自测 |
+| `SelfTest/` | 58 项自测 |
 | `dist/osx-arm64/`、`dist/win-x64/` | 预编译产物与启动脚本 |
 | `SKILL.md` | 给 AI agent 看的使用说明 |
 | `DESIGN.md` | 为什么这样造 |
@@ -71,7 +71,7 @@
 ```bash
 dotnet build src/RemoteToolFace.csproj -c Debug
 dotnet build Cli/Cli.csproj -c Debug
-dotnet run --project SelfTest/SelfTest.csproj -c Debug   # 应为 PASS 40 · FAIL 0
+dotnet run --project SelfTest/SelfTest.csproj -c Debug   # 应为 PASS 58 · FAIL 0
 ```
 
 ## 下载

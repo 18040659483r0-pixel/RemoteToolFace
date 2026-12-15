@@ -61,7 +61,7 @@
 |---|---|
 | `src/` | 三つのゲート、ペアリング、ディスパッチ、runtime クライアント、リスナー |
 | `Cli/` | `rtf` コマンド |
-| `SelfTest/` | 40 項目のセルフチェック |
+| `SelfTest/` | 58 項目のセルフチェック |
 | `dist/osx-arm64/`、`dist/win-x64/` | ビルド済みバイナリと起動スクリプト |
 | `SKILL.md` | AI エージェント向けの使い方 |
 | `DESIGN.md` | なぜこう作ったか |
@@ -71,7 +71,7 @@
 ```bash
 dotnet build src/RemoteToolFace.csproj -c Debug
 dotnet build Cli/Cli.csproj -c Debug
-dotnet run --project SelfTest/SelfTest.csproj -c Debug   # PASS 40 · FAIL 0 を期待
+dotnet run --project SelfTest/SelfTest.csproj -c Debug   # PASS 58 · FAIL 0 を期待
 ```
 
 ## ダウンロード

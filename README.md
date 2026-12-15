@@ -63,7 +63,7 @@ Because opening that mode stops the local model and locks the input area — at 
 |---|---|
 | `src/` | Three gates, pairing, dispatch, runtime client, listener |
 | `Cli/` | The `rtf` command |
-| `SelfTest/` | 40 self-checks |
+| `SelfTest/` | 58 self-checks |
 | `dist/osx-arm64/`, `dist/win-x64/` | Prebuilt binaries with launcher scripts |
 | `SKILL.md` | Usage notes for an AI agent |
 | `DESIGN.md` | Why it is built this way |
@@ -73,7 +73,7 @@ Because opening that mode stops the local model and locks the input area — at 
 ```bash
 dotnet build src/RemoteToolFace.csproj -c Debug
 dotnet build Cli/Cli.csproj -c Debug
-dotnet run --project SelfTest/SelfTest.csproj -c Debug   # expect PASS 40 · FAIL 0
+dotnet run --project SelfTest/SelfTest.csproj -c Debug   # expect PASS 58 · FAIL 0
 ```
 
 ## Downloads

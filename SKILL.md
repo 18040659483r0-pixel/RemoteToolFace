@@ -292,7 +292,7 @@ rtf open --tools read,list,exec             # ③ 若 PairedButClosed，重新�
 
 ## 版本
 
-**v1.0.1（beta）** —— 尚未定型，接口与错误码可能变。
+**v1.5.0（beta）** —— 尚未定型，接口与错误码可能变。
 
 版本号单一来源：`Cli/Cli.csproj` 的 `<Version>`；查当前版本：`rtf.sh --version`。
 
@@ -328,7 +328,7 @@ dist\win-x64\rtf.cmd pair --ttl 30
 - `src/RemoteFaceClient.cs` 连本机 runtime 端点
 - `src/ServerLoop.cs` 跨机监听
 - `Cli/` 命令行（`rtf`）
-- `SelfTest/` 自测（40 项）
+- `SelfTest/` 自测（58 项）
 - `NEXT-STEPS-HANDOFF.md` 交接与下一步
 
 ## 同机多实例：默认「每个 WB 实例一个自己的 HOME」（2026-12-16 定）
