@@ -16,11 +16,27 @@ It lets an AI on one machine operate another machine — read files, run command
 
 | Gate | Who judges | What it answers |
 |---|---|---|
-| Identity | this component | is this the paired peer? |
+| Identity | this component | is this the peer whose key is paired? |
 | Tool authorization | this component | may this peer use this tool name? |
 | Execution scope | the local runtime | may this path / command be touched? |
 
-**Why execution scope is not judged here:** the executor is the only one that knows its own boundaries. Two places judging the same rule will eventually disagree, and at that moment the rule is effectively gone.
+**Why execution scope is not judged here:** the executor is the only one who knows its own boundaries. Two places judging the same rule will eventually disagree, and at that moment the rule is effectively gone.
+
+## Identity is a key, not a hostname (v1.6.0)
+
+Every endpoint owns a long-term RSA key — `signing.key`, mode 600, next to the gate file (`RTF_SIGNING_KEY` overrides the path). Its identity is `keyid` = the first 16 hex characters of SHA-256(public key PEM).
+
+- **Pairing hands over the public key**; the peer is remembered by key, not by name.
+- **Every request is signed.** The envelope carries `KeyId`, `Timestamp`, `Nonce`, `Signature`. Tampered payloads (`BAD_SIGNATURE`), stale timestamps (`STALE`) and replays (`REPLAY`) are refused.
+- **Machine name and IP are labels only.** Moving to another network, or macOS renaming the host (it appends `-2`), no longer breaks the pairing.
+- **Upgrading from v1.5.1 or earlier?** Old pairing records carry no key, so pair once more. Runs of `rtf pair` on the controlled side and `rtf call <host:port> pair <code> --agent <name> --code <pair-code> --instance <name>` from the controller are all it takes.
+
+## The session is encrypted (v1.7.0)
+
+- The handshake (`ENC1HELLO` / `ENC1WELCOME`) carries an ephemeral ECDH P-256 key, **signed by the long-term key** — a man in the middle cannot swap it.
+- The derived session key encrypts every frame with **AES-256-GCM**, together with a monotonic sequence number; a replayed or out-of-order frame is refused (`E2E_REPLAY`).
+- The temporary key is discarded after the handshake.
+- For compatibility the server still accepts old plaintext clients; a client always tries encryption and reports `E2E_PROTOCOL` when the peer cannot.
 
 ## What it does not do
 
@@ -53,22 +69,25 @@ Because opening that mode stops the local model and locks the input area — at 
 ## Known limits (honest list)
 
 - **Requires a local WhiteBox runtime** — this is a messenger, not an executor.
-- **No encryption on the transport** — pair, authorize, then decide how exposed you want to be.
+- **Old plaintext clients are still accepted** for compatibility — upgrade every peer to v1.7.0 to get encryption everywhere.
 - **The controlled machine's local model stops** while remote control is active; only a person at that keyboard can end it.
 - **The pairing code expires** — 15 minutes by default, adjustable with `--ttl`. It is void the moment pairing succeeds, independent of how long the connection lasts.
+- **One-time re-pairing** is needed when upgrading from v1.5.1 or earlier (old pairing records carry no key).
 
 ## What's in the box
 
 | Path | What |
 |---|---|
-| `src/` | Three gates, pairing, dispatch, runtime client, listener |
+| `src/` | Three gates, pairing, key signing, dispatch, runtime client, listener |
 | `Cli/` | The `rtf` command |
-| `SelfTest/` | 64 self-checks |
+| `SelfTest/` | 70 self-checks |
 | `dist/osx-arm64/`, `dist/win-x64/` | Prebuilt binaries with launcher scripts |
 | `SKILL.md` | Usage notes for an AI agent |
 | `DESIGN.md` | Why it is built this way |
 
 ## Verify it yourself
+
+Building from source needs the sibling SecureLink repository cloned next to this one — the project references `../../SecureLink/src/SecureLink.csproj`, which also carries the shared `CryptoAuth.RsaSha256` signing component.
 
 ```bash
 dotnet build src/RemoteToolFace.csproj -c Debug
