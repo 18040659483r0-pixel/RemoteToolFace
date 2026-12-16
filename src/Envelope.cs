@@ -40,6 +40,26 @@ public sealed class Envelope
     [XmlElement("Instance")]
     public string Instance { get; set; } = "";
 
+    /// <summary>发方长期签名钥匙的公钥指纹（身份号）。空 = 旧版未签名信封。</summary>
+    [XmlElement("KeyId")]
+    public string KeyId { get; set; } = "";
+
+    /// <summary>发方公钥 PEM（配对时交出，供对方验签）。</summary>
+    [XmlElement("PubKey")]
+    public string PubKey { get; set; } = "";
+
+    /// <summary>签名时间戳（Unix 秒）。</summary>
+    [XmlElement("Timestamp")]
+    public string Timestamp { get; set; } = "";
+
+    /// <summary>一次性随机串。</summary>
+    [XmlElement("Nonce")]
+    public string Nonce { get; set; } = "";
+
+    /// <summary>RSA-SHA256 签名（Base64），签的是下面 Canonical 那段原文。</summary>
+    [XmlElement("Signature")]
+    public string Signature { get; set; } = "";
+
     public static class Kinds
     {
         public const string Handshake = "handshake";
@@ -62,6 +82,10 @@ public sealed class Envelope
             Time = DateTimeOffset.UtcNow.ToString("O"),
             Payload = payload,
         };
+
+    /// <summary>浅拷贝一份：用于验签通过后把来源名换成「配对时记的名字」，而不改动原报文
+    /// （原报文若被改，签名字段与原文对不上，下次重放就会被误判成「签名被改」而不是「重放」）。</summary>
+    public Envelope Clone() => (Envelope)MemberwiseClone();
 
     public string Serialize()
     {

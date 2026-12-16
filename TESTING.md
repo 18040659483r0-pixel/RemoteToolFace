@@ -9,7 +9,7 @@ cd software-company/e_skill/RemoteToolFace
 dotnet run --project SelfTest/SelfTest.csproj -c Release
 ```
 
-判据：末尾 --- PASS 64 · FAIL 0 ---
+判据：末尾 --- PASS 70 · FAIL 0 ---
 
 覆盖：配对与状态机、两道闸（身份/授权）、信封往返、实例身份（WB-AGENT 名 + 配对码）、一对多（对端名册、逐端授权、逐端统计）、runtime 失败回执原样带回、端点不可用时如实报错、新版 WB 端点位置（按实例名找 `state/remote-tool/face-<名字>.sock`、实例名安全化、令牌路径推导）。
 

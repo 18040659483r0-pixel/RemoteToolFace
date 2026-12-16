@@ -336,6 +336,71 @@ Console.WriteLine("=== 十四、新版 WB 端点位置：按实例名找 face-<�
     Directory.Delete(cfgDir, recursive: true);
 }
 
+
+Console.WriteLine();
+Console.WriteLine("=== 十五、长期钥匙认人（签名身份：换名换 IP 都认钥匙）===");
+{
+    var sigDir = Path.Combine(Path.GetTempPath(), "rtf-sign-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(sigDir);
+    var sigStore = Path.Combine(sigDir, "gate.xml");
+    var fake3 = new FakeFaceClient();
+
+    using var keyA = EnvelopeSigning.LoadLocalKey(sigStore);
+
+    // 准备：本实例处于「等待配对」
+    var sg = new RemoteGate();
+    var sess = sg.BeginPairing();
+    GateStore.Save(sigStore, sg);
+
+    // 配对：交公钥 + 对配对报文签名，名字用「旧名字」
+    var pairEnv = Envelope.New(Envelope.Kinds.Pair, "OldName-Mac", "server", sess.Code);
+    pairEnv.KeyId = keyA.KeyId;
+    pairEnv.PubKey = keyA.PublicKeyPem;
+    EnvelopeSigning.Sign(pairEnv, keyA);
+    var pr = await Dispatch.HandleAsync(pairEnv, sigStore, fake3);
+    Check("带钥匙的配对请求被接受", pr.Payload.Contains("Accepted"));
+
+    // 开闸（授权 read）
+    var sg2 = GateStore.Load(sigStore);
+    sg2.Open(new ToolGrant(["read"]));
+    GateStore.Save(sigStore, sg2);
+
+    // 换了个名字（模拟换网后系统改名）的请求，只要钥匙对 → 认
+    var renamed = Envelope.New(Envelope.Kinds.Request, "NewName-Mac", "server",
+        new XElement("call", new XElement("name", "read"), new XElement("path", "/etc/hosts")).ToString());
+    EnvelopeSigning.Sign(renamed, keyA);
+    var rr = await Dispatch.HandleAsync(renamed, sigStore, fake3);
+    Check("换了名字仍按钥匙认人并通过", fake3.Sent.Count == 1 && !rr.Payload.Contains("NOT_PAIRED"));
+
+    // 篡改：签完再改载荷 → BAD_SIGNATURE
+    var tampered = Envelope.New(Envelope.Kinds.Request, "NewName-Mac", "server",
+        new XElement("call", new XElement("name", "read"), new XElement("path", "/etc/hosts")).ToString());
+    EnvelopeSigning.Sign(tampered, keyA);
+    tampered.Payload = tampered.Payload.Replace("/etc/hosts", "/etc/shadow");
+    var tr = await Dispatch.HandleAsync(tampered, sigStore, fake3);
+    Check("签完被改 → 拒（BAD_SIGNATURE）", tr.Payload.Contains("BAD_SIGNATURE"));
+
+    // 重放：同一条已签报文再发一次 → REPLAY
+    var rp = await Dispatch.HandleAsync(renamed, sigStore, fake3);
+    Check("同一条报文重放 → 拒（REPLAY）", rp.Payload.Contains("REPLAY"));
+
+    // 陌生钥匙（没配过对）→ NOT_PAIRED
+    using var keyB = LocalSigningKey.LoadOrCreate(Path.Combine(sigDir, "other.key"));
+    var stranger = Envelope.New(Envelope.Kinds.Request, "OldName-Mac", "server",
+        new XElement("call", new XElement("name", "read"), new XElement("path", "/etc/hosts")).ToString());
+    EnvelopeSigning.Sign(stranger, keyB);
+    var str = await Dispatch.HandleAsync(stranger, sigStore, fake3);
+    Check("陌生钥匙 → NOT_PAIRED", str.Payload.Contains("NOT_PAIRED"));
+
+    // 没签名的老式请求：按名字（不在名单里 → NOT_PAIRED）
+    var unsigned = Envelope.New(Envelope.Kinds.Request, "NewName-Mac", "server",
+        new XElement("call", new XElement("name", "read"), new XElement("path", "/etc/hosts")).ToString());
+    var ur = await Dispatch.HandleAsync(unsigned, sigStore, fake3);
+    Check("未签名的陌生名字 → NOT_PAIRED", ur.Payload.Contains("NOT_PAIRED"));
+
+    Directory.Delete(sigDir, recursive: true);
+}
+
 Console.WriteLine();
 Console.WriteLine("--- PASS " + pass + " · FAIL " + fail + " ---");
 return fail == 0 ? 0 : 1;

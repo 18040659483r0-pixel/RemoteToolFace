@@ -140,3 +140,24 @@ runtime 必须先支持：① 接收 skill 转来的工具面请求；② 执行
 
 - 2026-12-04 v2：记录方向修正——skill 从「自己执行」改为「转发给 runtime」；写明原因、改法、前置依赖与三个待定。
 - 2026-12-16 v1.5.0：控制端加「自报姓名」`--as 名字` —— 同机两个控制端机器名相同，受控端会把它们认成同一对端（C 配对过 A，B 也能用 C）；自报姓名后才分得开。同机多实例走实例名册 + `--instance` 路由；四角色隔离实测（A 控 C、B 控 D）见 TESTING.md 第五节。
+
+## 九、签名身份（2026-12-17 · 接入 CryptoAuth.RsaSha256）
+
+- **信封新字段**：`KeyId` / `PubKey` / `Timestamp` / `Nonce` / `Signature`。待签原文 = `Kind\nId\nFrom\nTo\nTime\nAgent\nCode\nInstance\nPayload`（`EnvelopeSigning.Canonical`）。
+- **配对**：`pair` 请求带本机公钥（`PubKey`）与签名；服务端核对 `KeyId == SHA-256(PubKey)[..16]`、再验签名 → 通过后把 `KeyId` 与公钥存进该对端记录（`GateSnapshot.PairedPeerDto` 加 `keyId` / `PublicKeyPem`）。
+- **请求**：带签名时按 `KeyId` 找对端 → 验签（时间窗 ±120s、防重放由组件负责）→ 通过后把来源名换成配对时记的名字继续走闸门；失败回 `BAD_SIGNATURE` / `STALE` / `REPLAY`；找不到钥匙回 `NOT_PAIRED`。没签名的老请求仍按名字校验（向后兼容）。
+- **不改原报文**：验签后换名字是改**拷贝**（`Envelope.Clone()`），原报文保持签名时的样子——否则同一条报文重放会被误判成「签名被改」。
+- **钥匙落盘**：`signing.key`（与 gate.xml 同目录，`RTF_SIGNING_KEY` 可改）。
+- 自测：`SelfTest` 第十五组 6 条（带钥匙配对 / 换名仍认 / 篡改被拒 / 重放被拒 / 陌生钥匙被拒 / 未签名陌生名被拒）。
+
+## 十、会话加密（2026-12-17 · ECDH-P256 + AES-256-GCM）
+
+- **为什么**：v1.6.0 的签名只保「没被改、是它发的」，通道仍是明文 —— 过公网时内容可被嗅探。这一版把通道本身加密。
+- **握手（仍由长期钥匙签名，防中间人）**：客户端发明文 `ENC1HELLO\n<e2e>`（含 `KeyId / PubKeyPem / Eph(临时公钥) / Nonce / Ts / Sig`），签的是 `e2e-hello\n<Eph>`；服务端回 `ENC1WELCOME\n<e2e>` 同样结构，签的是 `e2e-welcome\n<Eph>`。双方校验：公钥指纹对得上、签名有效（认过的钥匙按已存公钥验，防「半路换公钥」）。
+- **会话密钥**：双方各生成一把临时 ECDH(P-256) 钥匙，做密钥协商 + SHA-256(共享密钥 ‖ 两个随机串) ⇒ 32 字节 AES 密钥。临时钥匙用完即弃（前向保密）。
+- **逐帧**：明文 → AES-256-GCM（12 字节 nonce = 8 字节自增序号 + 4 字节 0；16 字节 tag）；线上帧文本 = `ENC1` + Base64(nonce‖密文‖tag)。序号单调递增，收方核对**序号必须连续**，否则回 `E2E_REPLAY`。
+- **兼容**：服务端窥探首帧 —— 是 `ENC1HELLO` 走加密；否则按老明文处理（老版本仍能连，四端升齐后可删）。客户端一律走加密握手，对端不支持时报 `E2E_PROTOCOL`。
+- **代码**：`SecureLink/src/EncryptedLink.cs`（通道本体）· `ServerLink.cs`（两侧统一入口）· `PrefetchedLink.cs`（首帧回放包装）。
+- **新的错误码**：`E2E_PROTOCOL`（对端不支持/不是加密帧）· `E2E_BAD_SIGNATURE`（握手签名无效）· `E2E_KEY_MISMATCH`（公钥与指纹不符 / 与已记的不一致）· `E2E_REPLAY`（序号不符）。
+- 自测：SecureLink 第九组 4 条（加密往返、钥匙被记住、线上第一帧是 ENC1HELLO、假冒服务端被拒）。
+

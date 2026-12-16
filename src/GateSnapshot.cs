@@ -88,6 +88,10 @@ public sealed class GateSnapshot
 public sealed class PairedPeerDto
 {
     [XmlAttribute("node")] public string Node { get; set; } = "";
+    /// <summary>对端长期钥匙的公钥指纹（旧状态文件没有，读成空串）。</summary>
+    [XmlAttribute("keyId")] public string KeyId { get; set; } = "";
+    /// <summary>对端公钥 PEM（验签用）。</summary>
+    [XmlElement("PublicKeyPem")] public string PublicKeyPem { get; set; } = "";
     [XmlAttribute("open")] public bool Open { get; set; }
     [XmlElement("Grants")] public GrantDto Grants { get; set; } = new();
     [XmlAttribute("calls")] public long CallCount { get; set; }

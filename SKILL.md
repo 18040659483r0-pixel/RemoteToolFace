@@ -290,11 +290,16 @@ rtf open --tools read,list,exec             # ③ 若 PairedButClosed，重新�
 - **先报参数后开模式**：顺序错了就死锁；
 - **总开关默认关**：`rtf open` 不开，什么请求都拒。
 
+
 ## 版本
 
-**v1.5.1（beta）** —— 尚未定型，接口与错误码可能变。
+**v1.7.0（beta）** —— 尚未定型，接口与错误码可能变。
 
-v1.5.1 变更（2026-12-16）：适配新版 WB（1.3.3.00+）端点口径 —— 进入受控时按实例名建 `<实例配置目录>/state/remote-tool/face-<实例名>.sock`，退出即删；`rtf attach <实例名> [实例配置目录]` 按新路径自动找（旧 `~/.agentruntime/remote-tool` 兜底）；默认客户端不再写死 HOME。自测 64 项。
+v1.7.0 变更（2026-12-17）：会话通道加密 —— 握手 ENC1HELLO/ENC1WELCOME（临时 ECDH P-256 + 长期钥匙签名防中间人），之后每帧 AES-256-GCM 加密 + 自增序号防重放；服务端兼容老明文。自测 70 项。
+
+v1.6.0 变更（2026-12-17）：签名身份 —— 身份由长期钥匙（signing.key）决定，配对时交公钥，每条请求签名 + 时间窗 + 防重放；机器名 / IP 只做标签。接入 CryptoAuth.RsaSha256 组件（随本仓 SecureLink/CryptoAuth.RsaSha256 提供）。
+
+- v1.5.1 变更（2026-12-16）：适配新版 WB（1.3.3.00+）端点口径 —— 进入受控时按实例名建 `<实例配置目录>/state/remote-tool/face-<实例名>.sock`，退出即删；`rtf attach <实例名> [实例配置目录]` 按新路径自动找（旧 `~/.agentruntime/remote-tool` 兜底）；默认客户端不再写死 HOME。自测 64 项。
 
 版本号单一来源：`Cli/Cli.csproj` 的 `<Version>`；查当前版本：`rtf.sh --version`。
 
@@ -330,7 +335,7 @@ dist\win-x64\rtf.cmd pair --ttl 30
 - `src/RemoteFaceClient.cs` 连本机 runtime 端点
 - `src/ServerLoop.cs` 跨机监听
 - `Cli/` 命令行（`rtf`）
-- `SelfTest/` 自测（64 项）
+- `SelfTest/` 自测（70 项）
 - `NEXT-STEPS-HANDOFF.md` 交接与下一步
 
 ## 同机多实例：进入受控模式时给实例名（2026-12-16 改定）
@@ -364,3 +369,23 @@ Windows 上 .NET 不认改过的 `HOME` / `USERPROFILE`，两个实例仍共用�
 3. 调用时指定目标：`rtf call <对端IP:端口> read path /etc/hosts --instance wb-001`
 4. 看名册：`rtf instances` —— 每个名字应指向**不同**的 socket 路径。
 5. 退出受控后端点文件会消失，名册条目保留，重进受控即恢复。
+
+## 签名身份（v1.6.0 · 2026-12-17 · 一次配对，换网改名都认得）
+
+- **为什么**：旧式只认「实例名 + 6 位配对码」，换了网络 / 系统把机器名改名（Mac 换热点后变成 `…-2`）就会回 `NOT_PAIRED 未配对节点`。现在身份由**长期钥匙**决定，机器名与 IP 只做标签。
+- **钥匙在哪**：与状态文件同目录的 `signing.key`（`RTF_SIGNING_KEY` / `SLT_SIGNING_KEY` 可改）；Unix 权限 600。**私钥不出机**。身份号 = 公钥 PEM 的 SHA-256 前 16 位（`keyid`）。
+- **配对**：`pair` 请求自动带公钥 + 签名（无需多敲命令）；服务端核对 `keyid == SHA-256(pubkey)[..16]` 并验签，通过后把钥匙记进该对端。**只需配对一次**。
+- **以后每条请求**：自动签名（`KeyId / Timestamp / Nonce / Signature` → 待签原文见 `EnvelopeSigning.Canonical`）。服务端按 `keyid` 找对端 → 验签 → 时间窗 ±120 秒 → 防重放。
+- **新的报错**：`BAD_SIGNATURE`（改过/签不对）· `STALE`（时间过期）· `REPLAY`（重放）· `BAD_KEY`（公钥与指纹不符）。`NOT_PAIRED` 现在指的是「这把钥匙没配过对」。
+- **没签名的老请求仍按名字校验**（向后兼容）—— 四端都升级后可以去掉。
+- **升级后要做的**：四端都换 v1.6.0 包；**老配对记录没有钥匙 → 要重新配对一次**（`rtf pair` 出短码 → 对端 `rtf call … pair <短码>`），之后就一劳永逸。
+- **仍未做**：通道还是明文（签名只保「没被改、是它发的」，不保别人看不见）；加密排第二步。
+
+## 会话加密（v1.7.0 · 2026-12-17）
+
+- 通道现在**加密**：握手用长期钥匙签名（防中间人），会话密钥来自双方临时 ECDH(P-256)，之后每一帧用 AES-256-GCM 加密并带自增序号（重放会被拒）。
+- **无需任何新命令** —— 照旧 `rtf call …` / `slt send …`；握手自动完成。
+- 服务端兼容旧版：首帧是明文（老客户端）仍按老办法收；四端都升到 1.7.0 后全链路加密。
+- 新报错：`E2E_PROTOCOL`（对端不支持加密）· `E2E_BAD_SIGNATURE` · `E2E_KEY_MISMATCH` · `E2E_REPLAY`。
+- 升级注意：四端都要换 1.7.0 包（1.6.0 客户端连 1.7.0 服务端可以，但不可加密）；**先升级再重配**（或沿用 1.6.0 的钥匙记录即可，加密握手用同一把长期钥匙）。
+

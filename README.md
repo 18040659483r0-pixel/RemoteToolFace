@@ -6,7 +6,7 @@
 
 > **Built for WhiteBox.** This is a skill for WhiteBox, a specific agent runtime: it assumes WhiteBox's tool protocol and its remote-control model. Other agent frameworks may borrow the ideas, but the code will not run without adaptation.
 
-> **Status: v1.5.1 (beta)** — the API and error codes may still change.
+> **Status: v1.7.0 (beta)** — the API and error codes may still change.
 
 ## What it is
 
@@ -73,7 +73,7 @@ Because opening that mode stops the local model and locks the input area — at 
 ```bash
 dotnet build src/RemoteToolFace.csproj -c Debug
 dotnet build Cli/Cli.csproj -c Debug
-dotnet run --project SelfTest/SelfTest.csproj -c Debug   # expect PASS 64 · FAIL 0
+dotnet run --project SelfTest/SelfTest.csproj -c Debug   # expect PASS 70 · FAIL 0
 ```
 
 ## Downloads

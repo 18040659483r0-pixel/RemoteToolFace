@@ -1,0 +1,35 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>CryptoAuth.RsaSha256</name>
+    </assembly>
+    <members>
+        <member name="T:CryptoAuth.RsaSha256.Abstractions.IPayloadSigner">
+            <summary>私钥端：把一段原文签成可验证的信封。</summary>
+        </member>
+        <member name="T:CryptoAuth.RsaSha256.Abstractions.IPayloadVerifier">
+            <summary>公钥端：校验信封的签名、时间窗与一次性随机串。</summary>
+        </member>
+        <member name="T:CryptoAuth.RsaSha256.Core.CanonicalPayloadBuilder">
+            <summary>
+            规范化待签报文：跨语言、跨端唯一的构造方式。
+            格式 = {ClientId}:{UnixTimestampSeconds}:{Nonce}:{RawPayload}，UTF-8 字节流。
+            </summary>
+        </member>
+        <member name="T:CryptoAuth.RsaSha256.Core.RsaKeyPairGenerator">
+            <summary>生成一对 PEM 密钥：PKCS#8 私钥（分发到客户端）+ SPKI 公钥（放到云端）。</summary>
+        </member>
+        <member name="T:CryptoAuth.RsaSha256.Core.RsaSha256Signer">
+            <summary>RSA-SHA256（PKCS#1 v1.5）签名实现。私钥只在本地，绝不出机。</summary>
+        </member>
+        <member name="T:CryptoAuth.RsaSha256.Core.RsaSha256Verifier">
+            <summary>RSA-SHA256 验签 + 时间窗 + Nonce 防重放。只持有公钥即可，泄露也签不出东西。</summary>
+        </member>
+        <member name="T:CryptoAuth.RsaSha256.Models.SignedEnvelope">
+            <summary>一次签名请求的完整信封：谁、何时、用哪个一次性随机串、签的是哪段原文。</summary>
+        </member>
+        <member name="M:CryptoAuth.RsaSha256.Models.SignedEnvelope.#ctor(System.String,System.Int64,System.String,System.String,System.String)">
+            <summary>一次签名请求的完整信封：谁、何时、用哪个一次性随机串、签的是哪段原文。</summary>
+        </member>
+    </members>
+</doc>

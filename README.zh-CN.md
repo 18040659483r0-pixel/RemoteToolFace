@@ -4,7 +4,7 @@
 
 [English](README.md) · [日本語](README.ja.md)
 
-> **状态：v1.5.1（beta）** —— 接口与错误码仍可能变。
+> **状态：v1.7.0（beta）** —— 接口与错误码仍可能变。
 
 ## 它是什么
 
@@ -61,7 +61,7 @@
 |---|---|
 | `src/` | 三道闸、配对、分派、runtime 客户端、监听 |
 | `Cli/` | `rtf` 命令行 |
-| `SelfTest/` | 64 项自测 |
+| `SelfTest/` | 70 项自测 |
 | `dist/osx-arm64/`、`dist/win-x64/` | 预编译产物与启动脚本 |
 | `SKILL.md` | 给 AI agent 看的使用说明 |
 | `DESIGN.md` | 为什么这样造 |
@@ -71,7 +71,7 @@
 ```bash
 dotnet build src/RemoteToolFace.csproj -c Debug
 dotnet build Cli/Cli.csproj -c Debug
-dotnet run --project SelfTest/SelfTest.csproj -c Debug   # 应为 PASS 64 · FAIL 0
+dotnet run --project SelfTest/SelfTest.csproj -c Debug   # 应为 PASS 70 · FAIL 0
 ```
 
 ## 下载

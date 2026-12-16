@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using SecureLink;
 
 namespace RemoteToolFace;
 
@@ -69,29 +70,22 @@ public sealed class ServerLoop
         {
             try
             {
-                var stream = client.GetStream();
-                var header = new byte[4];
-                await ReadExactlyAsync(stream, header, ct);
-                var len = BitConverter.ToInt32(header, 0);
-                if (len <= 0 || len > MaxFrameBytes) return;
+                await using var link = await ServerLink.AcceptAsync(client, _storePath,
+                    EnvelopeSigning.SigningKeyPathFor(_storePath), ct);
+                if (link is null) return;
 
-                var body = new byte[len];
-                await ReadExactlyAsync(stream, body, ct);
-                var xml = Encoding.UTF8.GetString(body);
+                var frame = await link.ReceiveAsync(TimeSpan.FromSeconds(120), ct);
+                if (frame is null) return;
 
                 Envelope req;
-                try { req = Envelope.Parse(xml); }
+                try { req = Envelope.Parse(frame.Text); }
                 catch { return; }
 
                 Console.WriteLine($"[serve] 收到 {req.Kind} 来自 {req.From}");
 
                 var peer = client.Client.RemoteEndPoint?.ToString();
                 var resp = await Dispatch.HandleAsync(req, _storePath, null, peer, ct);
-
-                var bytes = Encoding.UTF8.GetBytes(resp.Serialize());
-                await stream.WriteAsync(BitConverter.GetBytes(bytes.Length), ct);
-                await stream.WriteAsync(bytes, ct);
-                await stream.FlushAsync(ct);
+                await link.SendAsync(new MessageFrame(resp.Serialize()), ct);
             }
             catch (Exception ex)
             {

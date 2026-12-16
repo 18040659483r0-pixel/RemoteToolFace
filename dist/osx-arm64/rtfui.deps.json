@@ -7,12 +7,12 @@
   "targets": {
     ".NETCoreApp,Version=v10.0": {},
     ".NETCoreApp,Version=v10.0/osx-arm64": {
-      "rtfui/1.5.1": {
+      "rtfui/1.7.0": {
         "dependencies": {
           "Avalonia": "11.3.22",
           "Avalonia.Desktop": "11.3.22",
           "Avalonia.Themes.Fluent": "11.3.22",
-          "RemoteToolFace": "1.5.1",
+          "RemoteToolFace": "1.7.0",
           "SkillUi": "1.0.0"
         },
         "runtime": {
@@ -200,6 +200,14 @@
           }
         }
       },
+      "Microsoft.Extensions.DependencyInjection.Abstractions/10.0.0": {
+        "runtime": {
+          "lib/net10.0/Microsoft.Extensions.DependencyInjection.Abstractions.dll": {
+            "assemblyVersion": "10.0.0.0",
+            "fileVersion": "10.0.25.52411"
+          }
+        }
+      },
       "SkiaSharp/2.88.9": {
         "dependencies": {
           "SkiaSharp.NativeAssets.macOS": "2.88.9"
@@ -226,22 +234,36 @@
           }
         }
       },
-      "RemoteToolFace/1.5.1": {
+      "CryptoAuth.RsaSha256/1.0.0": {
         "dependencies": {
-          "SecureLink": "1.5.1"
+          "Microsoft.Extensions.DependencyInjection.Abstractions": "10.0.0"
         },
         "runtime": {
-          "RemoteToolFace.dll": {
-            "assemblyVersion": "1.5.1.0",
-            "fileVersion": "1.5.1.0"
+          "CryptoAuth.RsaSha256.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
           }
         }
       },
-      "SecureLink/1.5.1": {
+      "RemoteToolFace/1.7.0": {
+        "dependencies": {
+          "SecureLink": "1.7.0"
+        },
+        "runtime": {
+          "RemoteToolFace.dll": {
+            "assemblyVersion": "1.7.0.0",
+            "fileVersion": "1.7.0.0"
+          }
+        }
+      },
+      "SecureLink/1.7.0": {
+        "dependencies": {
+          "CryptoAuth.RsaSha256": "1.0.0"
+        },
         "runtime": {
           "SecureLink.dll": {
-            "assemblyVersion": "1.5.1.0",
-            "fileVersion": "1.5.1.0"
+            "assemblyVersion": "1.7.0.0",
+            "fileVersion": "1.7.0.0"
           }
         }
       },
@@ -250,7 +272,7 @@
           "Avalonia": "11.3.22",
           "Avalonia.Desktop": "11.3.22",
           "Avalonia.Themes.Fluent": "11.3.22",
-          "SecureLink": "1.5.1"
+          "SecureLink": "1.7.0"
         },
         "runtime": {
           "SkillUi.dll": {
@@ -262,7 +284,7 @@
     }
   },
   "libraries": {
-    "rtfui/1.5.1": {
+    "rtfui/1.7.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
@@ -351,6 +373,13 @@
       "path": "microcom.runtime/0.11.0",
       "hashPath": "microcom.runtime.0.11.0.nupkg.sha512"
     },
+    "Microsoft.Extensions.DependencyInjection.Abstractions/10.0.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-L3AdmZ1WOK4XXT5YFPEwyt0ep6l8lGIPs7F5OOBZc77Zqeo01Of7XXICy47628sdVl0v/owxYJTe86DTgFwKCA==",
+      "path": "microsoft.extensions.dependencyinjection.abstractions/10.0.0",
+      "hashPath": "microsoft.extensions.dependencyinjection.abstractions.10.0.0.nupkg.sha512"
+    },
     "SkiaSharp/2.88.9": {
       "type": "package",
       "serviceable": true,
@@ -372,12 +401,17 @@
       "path": "tmds.dbus.protocol/0.21.3",
       "hashPath": "tmds.dbus.protocol.0.21.3.nupkg.sha512"
     },
-    "RemoteToolFace/1.5.1": {
+    "CryptoAuth.RsaSha256/1.0.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
     },
-    "SecureLink/1.5.1": {
+    "RemoteToolFace/1.7.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "SecureLink/1.7.0": {
       "type": "project",
       "serviceable": false,
       "sha512": ""

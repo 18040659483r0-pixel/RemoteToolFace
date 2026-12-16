@@ -81,6 +81,12 @@ public sealed class GatePeer
     public ToolGrant Grants { get; set; } = ToolGrant.None;
     public bool Open { get; set; }
 
+    /// <summary>对端长期钥匙的公钥指纹（配对时交来；空 = 旧式按名字配对）。</summary>
+    public string KeyId { get; set; } = "";
+
+    /// <summary>对端公钥 PEM —— 验签用，公开信息。</summary>
+    public string PublicKeyPem { get; set; } = "";
+
     // 按对端各自的调用统计（谁调了几次 · 最近用什么工具 · 成没成）
     public long CallCount { get; set; }
     public string? LastTool { get; set; }
@@ -139,6 +145,16 @@ public sealed class RemoteGate
 
     public bool IsPaired(string node) { lock (_lock) return _peers.ContainsKey(node); }
 
+    /// <summary>按名字找对端（旧式配对）。</summary>
+    public GatePeer? FindPeerByNode(string node) { lock (_lock) return _peers.TryGetValue(node, out var p) ? p : null; }
+
+    /// <summary>按公钥指纹找对端（新式：钥匙说了算，名字/IP 都不参与）。</summary>
+    public GatePeer? FindPeerByKeyId(string keyId)
+    {
+        if (string.IsNullOrEmpty(keyId)) return null;
+        lock (_lock) return _peers.Values.FirstOrDefault(p => string.Equals(p.KeyId, keyId, StringComparison.Ordinal));
+    }
+
     public PairingSession BeginPairing(TimeSpan? ttl = null)
     {
         lock (_lock)
@@ -149,7 +165,7 @@ public sealed class RemoteGate
         }
     }
 
-    public PairingResult AcceptCode(string fromNode, string code)
+    public PairingResult AcceptCode(string fromNode, string code, string? keyId = null, string? publicKeyPem = null)
     {
         lock (_lock)
         {
@@ -160,7 +176,12 @@ public sealed class RemoteGate
             if (r == PairingResult.Accepted)
             {
                 // 一对多：新增对端，不再顶掉已有对端；新对端默认关着，等本机开闸
-                _peers[fromNode] = new GatePeer { Node = fromNode };
+                _peers[fromNode] = new GatePeer
+                {
+                    Node = fromNode,
+                    KeyId = keyId ?? "",
+                    PublicKeyPem = publicKeyPem ?? "",
+                };
                 _state = GateState.PairedButClosed;
                 _pending = null;
             }
@@ -328,6 +349,8 @@ public sealed class RemoteGate
                 PairedPeers = _peers.Values.Select(p => new PairedPeerDto
                 {
                     Node = p.Node,
+                    KeyId = p.KeyId,
+                    PublicKeyPem = p.PublicKeyPem,
                     Open = p.Open,
                     Grants = GrantDto.From(p.Grants),
                     CallCount = p.CallCount,
@@ -363,7 +386,8 @@ public sealed class RemoteGate
                 if (!string.IsNullOrEmpty(p.Node))
                     g._peers[p.Node] = new GatePeer
                     {
-                        Node = p.Node, Open = p.Open, Grants = p.Grants.ToGrant(),
+                        Node = p.Node, KeyId = p.KeyId ?? "", PublicKeyPem = p.PublicKeyPem ?? "",
+                        Open = p.Open, Grants = p.Grants.ToGrant(),
                         CallCount = p.CallCount, LastTool = p.LastTool, LastOk = p.LastOk,
                         LastErrorCode = p.LastErrorCode, LastSeenAt = p.LastSeenAt,
                     };

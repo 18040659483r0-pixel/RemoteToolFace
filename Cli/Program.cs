@@ -140,8 +140,7 @@ try
                     Console.Write("  探测 " + p.Endpoint + " ... ");
                     try
                     {
-                        await using var link = new PlaintextLink();
-                        await link.ConnectAsync(p.Endpoint);
+                        await using var link = await ServerLink.ConnectAsync(p.Endpoint, storePath);
                         await link.SendAsync(new MessageFrame(
                             Envelope.New(Envelope.Kinds.Ping, Environment.MachineName, "server", "").Serialize()));
                         var rep = await link.ReceiveAsync(TimeSpan.FromSeconds(5));
@@ -474,8 +473,8 @@ try
             if (asName is not null) from = asName;
             var action = rest.Length >= 2 ? rest[1].ToLowerInvariant() : "";
 
-            await using var link = new PlaintextLink();
-            try { await link.ConnectAsync(endpoint); }
+            ILink link;
+            try { link = await ServerLink.ConnectAsync(endpoint, storePath); }
             catch (Exception ex)
             {
                 Console.Error.WriteLine("连不上 " + endpoint + ": " + ex.Message);
@@ -589,6 +588,18 @@ try
 
             if (wantAgent is not null) { outgoing.Agent = wantAgent; outgoing.Code = wantCode ?? ""; }
             if (wantInstance is not null) outgoing.Instance = wantInstance;
+
+            // 长期钥匙：每条请求都签名（身份 = 公钥指纹，机器名 / IP 不再参与认人）。
+            // 配对时把公钥一起交出去，供对方以后验签。
+            using (var signingKey = EnvelopeSigning.LoadLocalKey(storePath))
+            {
+                if (action == "pair")
+                {
+                    outgoing.KeyId = signingKey.KeyId;
+                    outgoing.PubKey = signingKey.PublicKeyPem;
+                }
+                EnvelopeSigning.Sign(outgoing, signingKey);
+            }
             await link.SendAsync(new MessageFrame(outgoing.Serialize()));
             var reply = await link.ReceiveAsync(TimeSpan.FromSeconds(60));
             if (reply is null) { Console.Error.WriteLine("60 秒内没有回包"); return 1; }
@@ -726,10 +737,10 @@ try
                 var item = new XElement("Result", new XAttribute("index", i + 1), new XAttribute("tool", tool));
                 try
                 {
-                    await using var link = new PlaintextLink();
-                    await link.ConnectAsync(batchEndpoint);
+                    await using var link = await ServerLink.ConnectAsync(batchEndpoint, storePath);
                     var env = Envelope.New(Envelope.Kinds.Request, batchAs ?? Environment.MachineName, "server", call.ToString());
                     if (batchAgent is not null) { env.Agent = batchAgent; env.Code = batchCode ?? ""; }
+                    using (var bk = EnvelopeSigning.LoadLocalKey(storePath)) EnvelopeSigning.Sign(env, bk);
                     await link.SendAsync(new MessageFrame(env.Serialize()));
                     var rep = await link.ReceiveAsync(TimeSpan.FromSeconds(60));
                     if (rep is null) { item.SetAttributeValue("ok", "false"); item.SetAttributeValue("code", "NO_REPLY"); anyFail = true; }

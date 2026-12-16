@@ -43,6 +43,41 @@ public static class Dispatch
             }
         }
 
+        // ①-b 签名身份（2026-12-17）：请求带了 KeyId + Signature，就按「长期钥匙」认人。
+        // 为什么：机器名 / IP 一变，旧式按名字配对就对不上了；换成钥匙说了算，换网改名都不影响。
+        // 无签名的老请求仍走下面的按名字校验（向后兼容，四端重配后可去掉）。
+        if (req.Kind != Envelope.Kinds.Pair && req.Kind != Envelope.Kinds.Ping
+            && !string.IsNullOrEmpty(req.KeyId) && !string.IsNullOrEmpty(req.Signature))
+        {
+            var signedPeer = gate.FindPeerByKeyId(req.KeyId);
+            if (signedPeer is null)
+            {
+                gate.RecordCall("(request)", false, "NOT_PAIRED", DateTimeOffset.Now);
+                SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
+                    subject: "(request)", peer: req.KeyId, detail: "未配对钥匙", ok: false);
+                return Error(req, "NOT_PAIRED", $"未配对钥匙: {req.KeyId}");
+            }
+            var vr = EnvelopeSigning.Verify(req, signedPeer.PublicKeyPem);
+            if (!vr.IsValid)
+            {
+                var code = vr.FailureReason switch
+                {
+                    CryptoAuth.RsaSha256.Models.VerificationFailureReason.TimestampExpired => "STALE",
+                    CryptoAuth.RsaSha256.Models.VerificationFailureReason.ReplayDetected => "REPLAY",
+                    _ => "BAD_SIGNATURE",
+                };
+                gate.RecordCall("(request)", false, code, DateTimeOffset.Now);
+                SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
+                    subject: "(request)", peer: signedPeer.Node, detail: code + ": " + vr.Message, ok: false);
+                return Error(req, code, $"签名校验失败（{code}）：{vr.Message}");
+            }
+            // 验签通过 ⇒ 身份就是这把钥匙的主人；下游按配对时记的那个名字走。
+            // 注意：改的是拷贝，不是原报文 —— 原报文保持签名时的样子，重放时才能被认出是重放。
+            var normalized = req.Clone();
+            normalized.From = signedPeer.Node;
+            req = normalized;
+        }
+
         Envelope result;
         switch (req.Kind)
         {
@@ -119,7 +154,28 @@ public static class Dispatch
 
     private static Envelope HandlePair(Envelope req, RemoteGate gate, string storePath)
     {
-        var r = gate.AcceptCode(req.From, req.Payload.Trim());
+        var keyId = req.KeyId ?? "";
+        var pubKey = req.PubKey ?? "";
+
+        // 交来的公钥必须真的对应它报的指纹（KeyId 是公钥的 SHA-256 前 16 位）
+        if (!string.IsNullOrEmpty(keyId) || !string.IsNullOrEmpty(pubKey))
+        {
+            if (string.IsNullOrEmpty(keyId) || string.IsNullOrEmpty(pubKey)
+                || !string.Equals(SecureLink.LocalSigningKey.ComputeKeyId(pubKey), keyId, StringComparison.Ordinal))
+            {
+                gate.RecordCall("pair", false, "BAD_KEY", DateTimeOffset.Now);
+                return Error(req, "BAD_KEY", "公钥与指纹不符（KeyId 必须是公钥的 SHA-256 前 16 位）");
+            }
+            // 配对请求本身也要签名：用交来的公钥验它自己，防半路换公钥
+            if (string.IsNullOrEmpty(req.Signature)
+                || !EnvelopeSigning.Verify(req, pubKey).IsValid)
+            {
+                gate.RecordCall("pair", false, "BAD_SIGNATURE", DateTimeOffset.Now);
+                return Error(req, "BAD_SIGNATURE", "配对请求签名无效");
+            }
+        }
+
+        var r = gate.AcceptCode(req.From, req.Payload.Trim(), keyId, pubKey);
         gate.RecordCall("pair", r == PairingResult.Accepted, r.ToString(), DateTimeOffset.Now);
         SecureLink.EventStore.Append(EventPathOf(storePath),
             r == PairingResult.Accepted ? SecureLink.EventKinds.TrustPaired : SecureLink.EventKinds.TrustRejected,

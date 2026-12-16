@@ -4,7 +4,7 @@
 
 [English](README.md) · [中文](README.zh-CN.md)
 
-> **ステータス：v1.5.1（beta）** — API とエラーコードは変更される可能性があります。
+> **ステータス：v1.7.0（beta）** — API とエラーコードは変更される可能性があります。
 
 ## これは何か
 
@@ -71,7 +71,7 @@
 ```bash
 dotnet build src/RemoteToolFace.csproj -c Debug
 dotnet build Cli/Cli.csproj -c Debug
-dotnet run --project SelfTest/SelfTest.csproj -c Debug   # PASS 64 · FAIL 0 を期待
+dotnet run --project SelfTest/SelfTest.csproj -c Debug   # PASS 70 · FAIL 0 を期待
 ```
 
 ## ダウンロード
