@@ -345,7 +345,7 @@ try
             if (!string.IsNullOrEmpty(gate.Serving().At))
             {
                 Console.Error.WriteLine("[rtf serve] 已有 serve 在运行（" + gate.Serving().At + "）—— 一份技能只开一个实例。");
-                Console.Error.WriteLine("[rtf serve] 多个 WB 共存：rtf attach <实例名> <face.sock>，调用时加 --instance <实例名>");
+                Console.Error.WriteLine("[rtf serve] 多个 WB 共存：rtf attach <实例名> [实例配置目录]，调用时加 --instance <实例名>");
                 return 4;
             }
 
@@ -811,28 +811,33 @@ try
             }
 
             string? sock = explicitSock;
+            string? dirHint = null;
+
+            // 第二个参数既可以是端点文件本身，也可以是「实例配置目录 / state 目录 / remote-tool 目录」。
+            if (sock is not null && (Directory.Exists(sock) || !sock.EndsWith(".sock", StringComparison.OrdinalIgnoreCase)))
+            {
+                dirHint = sock;
+                sock = null;
+            }
+
             if (sock is null)
             {
-                var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                var dir = Path.Combine(home, ".agentruntime", "remote-tool");
-                var cands = new[]
-                {
-                    Path.Combine(dir, "face-" + iname + ".sock"),
-                    Path.Combine(dir, iname, "face.sock"),
-                    Path.Combine(dir, iname + ".sock"),
-                };
-                sock = cands.FirstOrDefault(File.Exists);
+                sock = LocalEndpointLocator.FindExistingSocket(iname, dirHint, out var tried);
                 if (sock is null)
                 {
-                    Console.Error.WriteLine("没找到名为 " + iname + " 的本机端点（找过：" + string.Join(" · ", cands) + "）。");
-                    Console.Error.WriteLine("可以显式给路径：rtf attach " + iname + " <face.sock 路径>");
+                    Console.Error.WriteLine("没找到名为 " + iname + " 的本机端点（找过：" + string.Join(" · ", tried) + "）。");
+                    Console.Error.WriteLine("新版 WB（1.3.3.00 起）的端点只在进入受控模式那一刻建，退出受控即删：");
+                    Console.Error.WriteLine("  remote_control_mode{state:on,instance:" + iname + "}");
+                    Console.Error.WriteLine("它建在 <实例配置目录>/state/remote-tool/face-" + LocalEndpointLocator.SafeName(iname) + ".sock。");
+                    Console.Error.WriteLine("端点不在当前目录时，把那个实例的配置目录（config.xml 所在目录）当第二个参数给出：");
+                    Console.Error.WriteLine("  rtf attach " + iname + " <实例配置目录>");
                     return 2;
                 }
                 Console.WriteLine("自动找到端点: " + sock);
             }
-            if (!File.Exists(sock))
+            else if (!File.Exists(sock))
             {
-                Console.Error.WriteLine("端点不存在: " + sock + "（先让这个 WB 进去远程工具面）");
+                Console.Error.WriteLine("端点不存在: " + sock + "（先让这个 WB 进入受控模式：remote_control_mode{state:on,instance:" + iname + "}）");
                 return 2;
             }
             var inst = InstanceRegistry.Attach(storePath, iname, sock, tok, Environment.MachineName);
@@ -854,7 +859,7 @@ try
             Console.WriteLine("实例名册: " + InstanceRegistry.PathForState(storePath));
             if (snap.Instances.Length == 0)
             {
-                Console.WriteLine("（还没有接入任何 WB 实例；用 rtf attach <实例名> <face.sock>）");
+                Console.WriteLine("（还没有接入任何 WB 实例；用 rtf attach <实例名> [实例配置目录]）");
                 return 0;
             }
             foreach (var it in snap.Instances)
@@ -889,6 +894,10 @@ static int Usage()
     Console.WriteLine("  rtf revoke                          撤销配对");
     Console.WriteLine("  rtf tools                           列出 WB 全部工具与外露清单");
     Console.WriteLine("  rtf read <路径> [偏移] [上限]       本机经 runtime 试读一次");
+    Console.WriteLine("  rtf attach <实例名> [配置目录或端点路径]  把本机 WB 实例接进名册");
+    Console.WriteLine("     新版 WB 端点 = <实例配置目录>/state/remote-tool/face-<实例名>.sock");
+    Console.WriteLine("     只在 remote_control_mode{state:on,instance:<实例名>} 进入受控时建，退出受控即删");
+    Console.WriteLine("  rtf instances                       看已接入的实例名册");
     Console.WriteLine();
     Console.WriteLine("跨机：");
     Console.WriteLine("  rtf serve [--bind IP] [--port N]    起服务，等对端来调");

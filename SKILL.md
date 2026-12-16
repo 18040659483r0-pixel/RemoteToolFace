@@ -292,7 +292,9 @@ rtf open --tools read,list,exec             # ③ 若 PairedButClosed，重新�
 
 ## 版本
 
-**v1.5.0（beta）** —— 尚未定型，接口与错误码可能变。
+**v1.5.1（beta）** —— 尚未定型，接口与错误码可能变。
+
+v1.5.1 变更（2026-12-16）：适配新版 WB（1.3.3.00+）端点口径 —— 进入受控时按实例名建 `<实例配置目录>/state/remote-tool/face-<实例名>.sock`，退出即删；`rtf attach <实例名> [实例配置目录]` 按新路径自动找（旧 `~/.agentruntime/remote-tool` 兜底）；默认客户端不再写死 HOME。自测 64 项。
 
 版本号单一来源：`Cli/Cli.csproj` 的 `<Version>`；查当前版本：`rtf.sh --version`。
 
@@ -328,20 +330,37 @@ dist\win-x64\rtf.cmd pair --ttl 30
 - `src/RemoteFaceClient.cs` 连本机 runtime 端点
 - `src/ServerLoop.cs` 跨机监听
 - `Cli/` 命令行（`rtf`）
-- `SelfTest/` 自测（58 项）
+- `SelfTest/` 自测（64 项）
 - `NEXT-STEPS-HANDOFF.md` 交接与下一步
 
-## 同机多实例：默认「每个 WB 实例一个自己的 HOME」（2026-12-16 定）
+## 同机多实例：进入受控模式时给实例名（2026-12-16 改定）
 
-**默认规则：同一台电脑上同时开多个 WB 实例（各自进受控模式）时，每个实例必须有自己的 `HOME`。**
+**规则：同一台电脑上同时开多个 WB 实例（各自进受控模式）时，在**进入受控模式那一刻**给实例名 ——
+`remote_control_mode{state:on,instance:<名字>}`；端点文件当场按名字建出来 `face-<名字>.sock`。
+不给实例名 = 工具直接报错（不进受控）；退出受控 = 端点当场停掉。**
 
-为什么：运行时的远程工具面端点路径是按 `HOME` 拼的 —— `$HOME/.agentruntime/remote-tool/face.sock`。
-同一个 HOME 的两个实例会撞在同一个 socket 上（第二个起不来 / 可能顶掉前一个）。
-**不需要改 WB 本体** —— 受控模式不认「谁在控制我」；「谁控制谁」全在 skill 侧的名册里。
+**WB 侧（v1.3.3.00 / 2026-12-16 起，已改）**：
+- 启动时**不再预建**任何 `face.sock`；**不再固定在 HOME**；
+- 进入受控模式那一刻才建，建在**实例自己的状态目录**下：
+  `<实例配置目录>/state/remote-tool/face-<实例名>.sock`（同名 `.token` / `.xml` / `.audit.log`）
+  —— 实例配置目录 = 该实例 `config.xml` 所在目录；
+- 给的入口：`remote_control_mode{state:on,instance:<实例名>}`；**不给 instance ⇒ 工具直接报错、不进受控**；
+- 退出受控（人按 ⌘ESC / Ctrl+ESC 或双 Esc）⇒ 端点当场停掉、文件删除；
+- 启动参数 `--instance` / 环境变量 `WB_INSTANCE` 已撤（中间版本，别用）；
+- 实例名里的分隔符等字符换成 `_`；整个名字是点（`.` / `..`）也换掉。
+
+为什么不用「每个实例一个自己的 HOME」了（2026-12-16 上午口径，当天推翻）：
+Windows 上 .NET 不认改过的 `HOME` / `USERPROFILE`，两个实例仍共用同一端点，后起的顶掉先起的。
 
 **标准做法**
-1. 启动每个实例时给它自己的 HOME：`HOME=~/.wb-001 …`
-2. 把端点登记进名册（**显式给路径**）：
-   `rtf attach wb-001 ~/.wb-001/.agentruntime/remote-tool/face.sock`
+1. 让 WB 进受控模式时带实例名：`remote_control_mode{state:on,instance:wb-001}`
+   （此时端点才出现；没进受控就还没有这个文件）
+2. 把端点登记进名册 —— 只给名字即可，技能按新版规则自动找
+   `<实例配置目录>/state/remote-tool/face-wb-001.sock`：
+   `rtf attach wb-001`
+   当前目录不是那个实例的配置目录时，把配置目录（`config.xml` 所在目录）当第二个参数：
+   `rtf attach wb-001 <实例配置目录>`
+   （也可以直接给端点文件路径：`rtf attach wb-001 <...>/state/remote-tool/face-wb-001.sock`）
 3. 调用时指定目标：`rtf call <对端IP:端口> read path /etc/hosts --instance wb-001`
 4. 看名册：`rtf instances` —— 每个名字应指向**不同**的 socket 路径。
+5. 退出受控后端点文件会消失，名册条目保留，重进受控即恢复。

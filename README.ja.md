@@ -4,7 +4,7 @@
 
 [English](README.md) · [中文](README.zh-CN.md)
 
-> **ステータス：v1.5.0（beta）** — API とエラーコードは変更される可能性があります。
+> **ステータス：v1.5.1（beta）** — API とエラーコードは変更される可能性があります。
 
 ## これは何か
 
@@ -61,7 +61,7 @@
 |---|---|
 | `src/` | 三つのゲート、ペアリング、ディスパッチ、runtime クライアント、リスナー |
 | `Cli/` | `rtf` コマンド |
-| `SelfTest/` | 58 項目のセルフチェック |
+| `SelfTest/` | 64 項目のセルフチェック |
 | `dist/osx-arm64/`、`dist/win-x64/` | ビルド済みバイナリと起動スクリプト |
 | `SKILL.md` | AI エージェント向けの使い方 |
 | `DESIGN.md` | なぜこう作ったか |
@@ -71,7 +71,7 @@
 ```bash
 dotnet build src/RemoteToolFace.csproj -c Debug
 dotnet build Cli/Cli.csproj -c Debug
-dotnet run --project SelfTest/SelfTest.csproj -c Debug   # PASS 58 · FAIL 0 を期待
+dotnet run --project SelfTest/SelfTest.csproj -c Debug   # PASS 64 · FAIL 0 を期待
 ```
 
 ## ダウンロード

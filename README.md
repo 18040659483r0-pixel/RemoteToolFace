@@ -6,7 +6,7 @@
 
 > **Built for WhiteBox.** This is a skill for WhiteBox, a specific agent runtime: it assumes WhiteBox's tool protocol and its remote-control model. Other agent frameworks may borrow the ideas, but the code will not run without adaptation.
 
-> **Status: v1.5.0 (beta)** — the API and error codes may still change.
+> **Status: v1.5.1 (beta)** — the API and error codes may still change.
 
 ## What it is
 
@@ -63,7 +63,7 @@ Because opening that mode stops the local model and locks the input area — at 
 |---|---|
 | `src/` | Three gates, pairing, dispatch, runtime client, listener |
 | `Cli/` | The `rtf` command |
-| `SelfTest/` | 58 self-checks |
+| `SelfTest/` | 64 self-checks |
 | `dist/osx-arm64/`, `dist/win-x64/` | Prebuilt binaries with launcher scripts |
 | `SKILL.md` | Usage notes for an AI agent |
 | `DESIGN.md` | Why it is built this way |
@@ -73,7 +73,7 @@ Because opening that mode stops the local model and locks the input area — at 
 ```bash
 dotnet build src/RemoteToolFace.csproj -c Debug
 dotnet build Cli/Cli.csproj -c Debug
-dotnet run --project SelfTest/SelfTest.csproj -c Debug   # expect PASS 58 · FAIL 0
+dotnet run --project SelfTest/SelfTest.csproj -c Debug   # expect PASS 64 · FAIL 0
 ```
 
 ## Downloads

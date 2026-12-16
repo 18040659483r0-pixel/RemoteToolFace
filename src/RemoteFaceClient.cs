@@ -37,11 +37,29 @@ public sealed class RemoteFaceClient : IFaceClient
 
     public RemoteFaceClient(string? socketPath = null, string? tokenPath = null, TimeSpan? timeout = null)
     {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        var dir = Path.Combine(home, ".agentruntime", "remote-tool");
-        SocketPath = socketPath ?? Path.Combine(dir, "face.sock");
-        TokenPath = tokenPath ?? Path.Combine(dir, "face.token");
+        // 未指定端点：按新版 WB 口径找（实例配置目录/state/remote-tool 下的 face-<实例名>.sock，
+        // 只在进入受控模式后出现）；都没有才退回旧版 ~/.agentruntime/remote-tool/face.sock。
+        SocketPath = socketPath ?? ResolveDefault("face.sock");
+        TokenPath = tokenPath ?? LocalEndpointLocator.TokenPathFor(SocketPath);
         _timeout = timeout ?? TimeSpan.FromSeconds(120);
+    }
+
+    private static string ResolveDefault(string legacyFileName)
+    {
+        foreach (var dir in LocalEndpointLocator.DefaultDirectories())
+        {
+            var named = Directory.Exists(dir)
+                ? Directory.GetFiles(dir, "face-*.sock").OrderBy(f => f, StringComparer.Ordinal).FirstOrDefault()
+                : null;
+            if (named is not null)
+                return named;
+
+            var plain = Path.Combine(dir, legacyFileName);
+            if (File.Exists(plain))
+                return plain;
+        }
+
+        return Path.Combine(Directory.GetCurrentDirectory(), "state", LocalEndpointLocator.RemoteToolDirName, legacyFileName);
     }
 
     public string SocketPath { get; }

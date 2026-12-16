@@ -314,5 +314,28 @@ Console.WriteLine("=== 十三、同机两个控制端（A / B）靠自报姓名�
 }
 
 Console.WriteLine();
+Console.WriteLine("=== 十四、新版 WB 端点位置：按实例名找 face-<名字>.sock ===");
+{
+    var cfgDir = Path.Combine(Path.GetTempPath(), "rtf-cfg-" + Guid.NewGuid().ToString("N"));
+    var rtDir = Path.Combine(cfgDir, "state", "remote-tool");
+    Directory.CreateDirectory(rtDir);
+    var sock = Path.Combine(rtDir, "face-wb-001.sock");
+    File.WriteAllText(sock, "");
+
+    var found = LocalEndpointLocator.FindExistingSocket("wb-001", cfgDir, out var tried);
+    Check("给了实例配置目录：能找到 state/remote-tool/face-<名字>.sock", found == sock);
+    Check("候选里第一条就是新版路径", tried[0] == sock);
+
+    var foundByName = LocalEndpointLocator.FindExistingSocket("wb-001", rtDir, out _);
+    Check("直接给 remote-tool 目录也能找到", foundByName == sock);
+
+    Check("实例名安全化：斜杠等换成下划线", LocalEndpointLocator.SafeName("a/b c") == "a_b_c");
+    Check("实例名安全化：单个点也换掉", LocalEndpointLocator.SafeName(".") == "_");
+    Check("令牌路径与端点同名同目录", LocalEndpointLocator.TokenPathFor(sock) == Path.Combine(rtDir, "face-wb-001.token"));
+
+    Directory.Delete(cfgDir, recursive: true);
+}
+
+Console.WriteLine();
 Console.WriteLine("--- PASS " + pass + " · FAIL " + fail + " ---");
 return fail == 0 ? 0 : 1;

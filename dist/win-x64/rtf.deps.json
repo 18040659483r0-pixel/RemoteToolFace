@@ -7,22 +7,22 @@
   "targets": {
     ".NETCoreApp,Version=v10.0": {},
     ".NETCoreApp,Version=v10.0/win-x64": {
-      "rtf/1.5.0": {
+      "rtf/1.5.1": {
         "dependencies": {
-          "RemoteToolFace": "1.5.0"
+          "RemoteToolFace": "1.5.1"
         },
         "runtime": {
           "rtf.dll": {}
         }
       },
-      "RemoteToolFace/1.5.0": {
+      "RemoteToolFace/1.5.1": {
         "dependencies": {
           "SecureLink": "1.5.0"
         },
         "runtime": {
           "RemoteToolFace.dll": {
-            "assemblyVersion": "1.5.0.0",
-            "fileVersion": "1.5.0.0"
+            "assemblyVersion": "1.5.1.0",
+            "fileVersion": "1.5.1.0"
           }
         }
       },
@@ -37,12 +37,12 @@
     }
   },
   "libraries": {
-    "rtf/1.5.0": {
+    "rtf/1.5.1": {
       "type": "project",
       "serviceable": false,
       "sha512": ""
     },
-    "RemoteToolFace/1.5.0": {
+    "RemoteToolFace/1.5.1": {
       "type": "project",
       "serviceable": false,
       "sha512": ""

@@ -9,9 +9,9 @@ cd software-company/e_skill/RemoteToolFace
 dotnet run --project SelfTest/SelfTest.csproj -c Release
 ```
 
-判据：末尾 --- PASS 58 · FAIL 0 ---
+判据：末尾 --- PASS 64 · FAIL 0 ---
 
-覆盖：配对与状态机、两道闸（身份/授权）、信封往返、实例身份（WB-AGENT 名 + 配对码）、一对多（对端名册、逐端授权、逐端统计）、runtime 失败回执原样带回、端点不可用时如实报错。
+覆盖：配对与状态机、两道闸（身份/授权）、信封往返、实例身份（WB-AGENT 名 + 配对码）、一对多（对端名册、逐端授权、逐端统计）、runtime 失败回执原样带回、端点不可用时如实报错、新版 WB 端点位置（按实例名找 `state/remote-tool/face-<名字>.sock`、实例名安全化、令牌路径推导）。
 
 ## 二、隔离实测：A 真控 B / C / D（五个基础工具）
 
@@ -21,14 +21,14 @@ dotnet run --project SelfTest/SelfTest.csproj -c Release
 
 | 隔离项 | 环境变量 | 作用 |
 |---|---|---|
-| 每台一个 HOME | HOME=某目录 | 各自 ~/.agentruntime/remote-tool/face.sock 与 face.token 互不串 |
+| 每台一个端点目录 | RTF_FACE_DIR=某目录（或让替身按 <配置目录>/state/remote-tool/face-<名字>.sock 建） | 各自 `face-<实例名>.sock` 与 `.token` 互不串（新版 WB 口径；HOME 不再决定端点位置） |
 | 每台一个状态文件 | RTF_GATE_FILE=某目录/gate.xml | 各自的配对 / 闸门 / 统计 |
 | 每台一个端口 | --port 19641/19642/19643 | 各自监听 |
 
 步骤：
 
 1. 起三台「受控模式已开」的运行时端点 —— 见第三节
-2. 每台起服务：RTF_GATE_FILE=... HOME=... rtf.sh serve --no-ui --bind 127.0.0.1 --port 1964x
+2. 每台起服务：RTF_GATE_FILE=... RTF_FACE_DIR=... rtf.sh serve --no-ui --bind 127.0.0.1 --port 1964x
 3. 每台配对并开闸：rtf pair → rtf accept 对端 短码 → rtf open --tools read,list,write,edit,exec
 4. 控制端 A 逐台调五个基础工具：
    - rtf call 127.0.0.1:1964x read path 文件
@@ -45,7 +45,7 @@ dotnet run --project SelfTest/SelfTest.csproj -c Release
 
 替身要照原样实现的三件事：
 
-1. 路径：HOME/.agentruntime/remote-tool/face.sock（Unix 域套接字）与 face.token（随机令牌，文件内容即令牌）
+1. 路径：新版 WB 口径 = `<实例配置目录>/state/remote-tool/face-<实例名>.sock`（Unix 域套接字）与同名 `.token`（随机令牌，文件内容即令牌）；只在受控模式开着时存在。旧版/兜底 = `~/.agentruntime/remote-tool/face.sock`。测试可用 `RTF_FACE_DIR` 指定端点所在目录。
 2. 帧：4 字节小端长度 + UTF-8 XML（一问一答，一条连接一条请求）
 3. 报文：
    - 请求：request version="1" id source time token，内含 call（name + 参数）
@@ -61,12 +61,12 @@ dotnet run --project SelfTest/SelfTest.csproj -c Release
 
 隔离方式：
 
-- C、D（受控端）：各自独立的 HOME（各自 .agentruntime/remote-tool/face.sock 与 face.token）、各自 RTF_GATE_FILE、各自端口 19661 / 19662；
+- C、D（受控端）：各自独立的端点目录（各自 `face-<实例名>.sock` 与 `.token`）、各自 RTF_GATE_FILE、各自端口 19661 / 19662；
 - A、B（控制端）：各自 RTF_GATE_FILE / RTF_PEERS_FILE，调用时 --as wb-a / --as wb-b 自报姓名。
 
 步骤：
 
-1. 起两个替身受控端端点（C 一个 HOME、D 一个 HOME）—— 见第三节；两份替身要用编译好的同一个 dll（别用 dotnet run 边编边跑，两份会撞编译缓存）
+1. 起两个受控端的替身端点（C、D 各自独立的配置目录：`<配置目录>/state/remote-tool/face-<实例名>.sock`，按新版 WB 路径）—— 见第三节；两份替身要用编译好的同一个 dll（别用 dotnet run 边编边跑，两份会撞编译缓存）
 2. C、D 各起受控端：rtf serve --no-ui --port 19661 --agent wb-c --code 333333（D 用 19662 / wb-d / 444444）
 3. 配对：rtf call 127.0.0.1:19661 pair 短码 --as wb-a --agent wb-c --code 333333；B 对 D 同理，用 --as wb-b
 4. 各开各的闸：rtf open --tools read,list,write,edit,exec --peer wb-a（D 用 --peer wb-b）
@@ -85,7 +85,7 @@ dotnet run --project SelfTest/SelfTest.csproj -c Release
 
 | 现象 | 原因 | 对策 |
 |---|---|---|
-| FACE_UNAVAILABLE | 端点不存在 face.sock / face.token | 检查 HOME 是否指到有端点的那个目录 |
+| FACE_UNAVAILABLE | 端点不存在 face-<名字>.sock / .token | 先让 WB 带实例名进受控：`remote_control_mode{state:on,instance:<名字>}`（新版端点只在受控时建）；再 `rtf attach <名字> [实例配置目录]` |
 | GATE_CLOSED | 本机没开「受控模式」 | 真 runtime 需 remote_control_mode state=on；替身端点即视为已开 |
 | TOOL_NOT_GRANTED | 这个对端没被授权该工具 | rtf open --tools ... [--peer 对端] |
 | NOT_PAIRED | 这个对端不在名册里 | rtf accept 对端 短码 |
