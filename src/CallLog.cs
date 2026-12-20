@@ -3,9 +3,9 @@ using System.Xml.Serialization;
 namespace RemoteToolFace;
 
 /// <summary>
-/// 一条调用记录。2026-12-06 · OC 复盘 P2「可观测与便利」：
-/// 每次调用记 peer/tool/耗时/成败 —— 排查时不必翻整条事件流。
-/// 与 peers.xml 分工：peers 是「每个对端最后怎样」（快照），这里是「每一次都怎样」（流水）。
+/// One call record. 2026-12-06 · OC review P2 "observability and convenience":
+/// every call records peer/tool/duration/result -- no need to dig through the whole event stream when troubleshooting.
+/// Split with peers.xml: peers is "how each peer last was" (snapshot); this is "how every call was" (log).
 /// </summary>
 public sealed class CallRecord
 {
@@ -17,7 +17,7 @@ public sealed class CallRecord
     [XmlAttribute("code")] public string Code { get; set; } = "";
 }
 
-/// <summary>调用日志落盘形状。集合成员用数组（序列化器不跑构造函数）。</summary>
+/// <summary>On-disk shape of the call log. Collection members are arrays (the serializer does not run constructors).</summary>
 [XmlRoot("Calls")]
 public sealed class CallLogSnapshot
 {
@@ -26,9 +26,9 @@ public sealed class CallLogSnapshot
 }
 
 /// <summary>
-/// 调用日志读写。默认落 ~/.remotetoolface/calls.xml（与 gate.xml 同目录）；
-/// 跟随 RTF_GATE_FILE 的目录推导，测试自然隔离。
-/// 上限 200 条：只留最近一段；这不是审计账本，是给人和 agent 快速定位用的。
+/// Call log read/write. Defaults to ~/.remotetoolface/calls.xml (same directory as gate.xml);
+/// derived from RTF_GATE_FILE's directory, so tests isolate naturally.
+/// Capped at 200 entries: only the recent stretch is kept; this is not an audit ledger but a quick locator for people and agents.
 /// </summary>
 public static class CallLog
 {
@@ -71,11 +71,11 @@ public static class CallLog
         }
         catch
         {
-            // 日志写不进去绝不挡调用本身 —— 它是排查辅助，不是功能。
+            // Failing to write the log never blocks the call itself -- it is a troubleshooting aid, not a feature.
         }
     }
 
-    /// <summary>最近 N 条（旧→新）。</summary>
+    /// <summary>The latest N entries (old → new).</summary>
     public static IReadOnlyList<CallRecord> Recent(string path, int count)
     {
         var snap = Load(path);

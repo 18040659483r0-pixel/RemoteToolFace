@@ -9,18 +9,18 @@ public enum PairingResult
 }
 
 /// <summary>
-/// 一次配对尝试。蓝牙式：B 侧生成 6 位短码、A 侧回送。
+/// One pairing attempt. Bluetooth style: side B generates a 6-digit code, side A sends it back.
 ///
-/// 关键点一：CLI 每条命令是独立进程，所以短码、过期时间、剩余机会
-/// 必须能被拍成快照再恢复 —— 否则 pair 生成完，accept 在新进程里必然被拒。
+/// Point one: each CLI command is a separate process, so the code, expiry time and remaining attempts
+/// must survive as a snapshot and be restored -- otherwise accept in a new process would always be refused after pair.
 ///
-/// 关键点二：默认有效期从 60 秒改成 15 分钟。
-/// 蓝牙式 60 秒的前提是「两个人面对面、实时对码」；但我们的通道是 SVN 异步往返
-/// （写板 → 提交 → 对端 update → 读到 → 再回），单程就要几分钟 ——
-/// 60 秒的码在对方看到之前必然过期，这是机制层面的硬冲突，不是谁不配合。
-/// 抬长有效期不削弱安全语义：「有人在被接管那台机器前」这个保证来自
-/// 「短码由 B 侧本机生成、由本机的人写进通道」，不来自时间窗；
-/// 时间窗只负责挡住「码泄露后被长期复用」，15 分钟足够。
+/// Point two: the default validity changed from 60 seconds to 15 minutes.
+/// Bluetooth's 60 seconds assumes "two people face to face, coding in real time"; our channel is an asynchronous SVN round trip
+/// (write board → commit → peer update → read → reply back), a single leg takes minutes --
+/// a 60-second code always expires before the other side sees it; that is a mechanism-level conflict, not someone being unhelpful.
+/// A longer validity does not weaken the security meaning: the guarantee "someone is in front of the controlled machine" comes from
+/// "the code is generated locally on side B and typed into the channel by a person there", not from the time window;
+/// the time window only blocks "the code is reused long after it leaked"; 15 minutes is enough.
 /// </summary>
 public sealed class PairingSession
 {
@@ -44,7 +44,7 @@ public sealed class PairingSession
     {
     }
 
-    /// <summary>从快照恢复用：短码、过期时刻、剩余机会都按存下来的来。</summary>
+    /// <summary>For restoring from a snapshot: code, expiry and remaining attempts all come from what was stored.</summary>
     public PairingSession(string code, DateTimeOffset expiresAt, int attemptsLeft)
     {
         Code = code;

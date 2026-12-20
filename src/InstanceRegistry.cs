@@ -3,8 +3,8 @@ using System.Xml.Serialization;
 namespace RemoteToolFace;
 
 /// <summary>
-/// 一个接入到本机技能的本机 WB 实例（同一台电脑上可同时有多个）。
-/// 名字 → 它自己的运行时端点（face.sock / face.token）。
+/// One local WB instance attached to this skill (several may exist on one computer).
+/// Name → its own runtime endpoint (face.sock / face.token).
 /// </summary>
 public sealed class LocalInstance
 {
@@ -15,7 +15,7 @@ public sealed class LocalInstance
     [XmlAttribute("attachedBy")] public string AttachedBy { get; set; } = "";
 }
 
-/// <summary>名册落盘形状。集合成员用数组（序列化器不跑构造函数）。</summary>
+/// <summary>On-disk shape of the roster. Collection members are arrays (the serializer does not run constructors).</summary>
 [XmlRoot("Instances")]
 public sealed class InstancesSnapshot
 {
@@ -24,9 +24,9 @@ public sealed class InstancesSnapshot
 }
 
 /// <summary>
-/// 本机 WB 实例名册：一份技能被同一台电脑上的多个 WB 实例共用时，
-/// 请求靠「目标实例名」路由到它自己的运行时端点 —— 不然一个请求不知道要发给谁。
-/// 落在与 gate.xml 同目录的 instances.xml。
+/// Local WB instance roster: when one skill is shared by several WB instances on one computer,
+/// a request routes to its own runtime endpoint by "target instance name" -- otherwise it would not know whom to send to.
+/// Stored as instances.xml in gate.xml's directory.
 /// </summary>
 public static class InstanceRegistry
 {
@@ -57,7 +57,7 @@ public static class InstanceRegistry
         File.Move(tmp, path, overwrite: true);
     }
 
-    /// <summary>接入（或更新）一个实例：同名覆盖。</summary>
+    /// <summary>Attach (or update) an instance: the same name overwrites.</summary>
     public static LocalInstance Attach(string statePath, string name, string socketPath, string? tokenPath, string attachedBy = "")
     {
         var snap = Load(statePath);

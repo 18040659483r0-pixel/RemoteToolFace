@@ -6,13 +6,13 @@ using SecureLink;
 namespace RemoteToolFace;
 
 /// <summary>
-/// 服务端循环：监听端口，一条连接处理一条信封（最基础形态）。
+/// Server loop: listen on a port, one connection handles one envelope (the most basic form).
 ///
-/// 为什么每条连接只处理一条消息：最基础形态先跑通、先验证闸真的拦住；
-/// 长连接与多路复用是后续优化，不影响身份与授权判断。
+/// Why one message per connection: get the most basic form working first and prove the gates really block;
+/// persistent connections and multiplexing are later optimizations and do not affect identity or authorization.
 ///
-/// 为什么每条消息前 Dispatch 重读状态文件：本机随时可以用 rtf open / allow 改闸，
-/// 服务端必须立刻看到；把「闸的权威」留在文件上，不留在进程内存里。
+/// Why Dispatch re-reads the state file before every message: the gate can change here at any time with rtf open / allow,
+/// and the server must see it at once; "gate authority" stays in the file, not in process memory.
 /// </summary>
 public sealed class ServerLoop
 {
@@ -23,10 +23,10 @@ public sealed class ServerLoop
     public ServerLoop(string storePath) { _storePath = storePath; }
 
     /// <summary>
-    /// 起监听。bind 为空或 "any" 绑全部网卡；给具体 IP 则只绑那一张网卡。
-    /// 为什么提供绑定地址：绑 0.0.0.0 等于对本机所有网络接口开放；
-    /// 只绑局域网网卡（如 192.168.2.110）能把暴露面缩到内网，
-    /// 这是主人要的「不被不知情操作」的一部分 —— 少开一个口就少一分风险。
+    /// Start listening. bind empty or "any" binds all interfaces; a specific IP binds only that interface.
+    /// Why a bind address exists: binding 0.0.0.0 opens every interface of the machine;
+    /// binding only the LAN interface (e.g. 192.168.2.110) shrinks exposure to the LAN,
+    /// which is part of the owner's "no action without knowing it" -- one less open port is one less risk.
     /// </summary>
     public async Task RunAsync(string bind, int port, CancellationToken ct)
     {
@@ -37,7 +37,7 @@ public sealed class ServerLoop
         }
         else if (!IPAddress.TryParse(bind, out var parsed))
         {
-            throw new ArgumentException($"绑定地址不合法: {bind}");
+            throw new ArgumentException(FaceText.F("bind address is not valid: {0}", bind));
         }
         else
         {
@@ -46,7 +46,7 @@ public sealed class ServerLoop
 
         var listener = new TcpListener(address, port);
         listener.Start();
-        Console.WriteLine($"[serve] 正在监听 {address}:{port}（Ctrl+C 停止）");
+        Console.WriteLine(FaceText.F("[serve] listening on {0}:{1} (Ctrl+C to stop)", address, port));
 
         try
         {
@@ -60,7 +60,7 @@ public sealed class ServerLoop
         finally
         {
             listener.Stop();
-            Console.WriteLine("[serve] 已停止");
+            Console.WriteLine(FaceText.T("[serve] stopped"));
         }
     }
 
@@ -81,7 +81,7 @@ public sealed class ServerLoop
                 try { req = Envelope.Parse(frame.Text); }
                 catch { return; }
 
-                Console.WriteLine($"[serve] 收到 {req.Kind} 来自 {req.From}");
+                Console.WriteLine(FaceText.F("[serve] received {0} from {1}", req.Kind, req.From));
 
                 var peer = client.Client.RemoteEndPoint?.ToString();
                 var resp = await Dispatch.HandleAsync(req, _storePath, null, peer, ct);
@@ -89,7 +89,7 @@ public sealed class ServerLoop
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"[serve] 处理失败: {ex.Message}");
+                Console.Error.WriteLine(FaceText.F("[serve] handling failed: {0}", ex.Message));
             }
         }
     }
@@ -100,7 +100,7 @@ public sealed class ServerLoop
         while (read < buf.Length)
         {
             var n = await s.ReadAsync(buf.AsMemory(read), ct);
-            if (n == 0) throw new InvalidOperationException("对端提前断开");
+            if (n == 0) throw new InvalidOperationException(FaceText.T("peer disconnected early"));
             read += n;
         }
     }

@@ -3,8 +3,8 @@ using System.Xml.Serialization;
 namespace RemoteToolFace;
 
 /// <summary>
-/// 接管状态的可落盘快照。CLI 每条命令是独立进程，状态靠它续命。
-/// 只放可序列化的数据，不放行为 —— 行为仍在 RemoteGate 上。
+/// On-disk snapshot of the takeover state. Each CLI command is a separate process, so its state lives on through this file.
+/// Serializable data only, no behaviour -- behaviour stays on RemoteGate.
 /// </summary>
 [XmlRoot("GateSnapshot")]
 public sealed class GateSnapshot
@@ -18,54 +18,54 @@ public sealed class GateSnapshot
     [XmlElement("Grants")]
     public GrantDto Grants { get; set; } = new();
 
-    /// <summary>待配对短码。空 = 没有正在进行的配对。CLI 跨进程靠它接续。</summary>
+    /// <summary>Pending pairing code. Empty = no pairing in progress. The CLI continues across processes through it.</summary>
     [XmlElement("PendingCode")]
     public string? PendingCode { get; set; }
 
-    /// <summary>短码过期时刻（ISO-8601）。</summary>
+    /// <summary>When the code expires (ISO-8601).</summary>
     [XmlElement("PendingExpiresAt")]
     public string? PendingExpiresAt { get; set; }
 
-    /// <summary>剩余尝试次数。</summary>
+    /// <summary>Remaining attempts.</summary>
     [XmlElement("PendingAttemptsLeft")]
     public int PendingAttemptsLeft { get; set; }
 
-    // ===== 以下为跨 session 续连用的「工作状况」 =====
-    // 只增字段、不改旧字段名：旧状态文件仍能读，缺的元素按默认值处理。
-    // 为什么单独一组：闸门状态回答「能不能用」，这一组回答「上次做到哪」——
-    // 新 session 只读这几行就知道该不该续连、续到哪里。
+    // ===== Below: the "working condition" used to resume across sessions =====
+    // Fields are only added, never renamed: old state files still read, and missing elements take defaults.
+    // Why a separate group: the gate state answers "can it be used"; this group answers "how far it got last time" --
+    // a new session reads these few lines and knows whether and where to resume.
 
-    /// <summary>最近一次成功通信的对端端点（host:port）。</summary>
+    /// <summary>Endpoint of the peer in the last successful communication (host:port).</summary>
     [XmlElement("PeerEndpoint")]
     public string? PeerEndpoint { get; set; }
 
-    /// <summary>最近一次成功通信时刻（ISO-8601）。</summary>
+    /// <summary>Time of the last successful communication (ISO-8601).</summary>
     [XmlElement("LastSeenAt")]
     public string? LastSeenAt { get; set; }
 
-    /// <summary>最近一次调用的工具名。</summary>
+    /// <summary>Tool name of the latest call.</summary>
     [XmlElement("LastTool")]
     public string? LastTool { get; set; }
 
-    /// <summary>最近一次调用是否成功。</summary>
+    /// <summary>Whether the latest call succeeded.</summary>
     [XmlElement("LastOk")]
     public bool LastOk { get; set; }
 
-    /// <summary>最近一次调用的错误码（成功时为空）。</summary>
+    /// <summary>Error code of the latest call (empty on success).</summary>
     [XmlElement("LastErrorCode")]
     public string? LastErrorCode { get; set; }
 
-    /// <summary>累计成功调用次数。</summary>
+    /// <summary>Total successful calls.</summary>
     [XmlElement("CallCount")]
     public long CallCount { get; set; }
 
-    // ===== 服务运行信息（serve 在跑时才有值；窗口靠它显示监听地址）=====
+    // ===== service run info (set while serve is running; the window shows the listen address from it) =====
 
-    /// <summary>正在监听的地址:端口。空 = 当前没有在 serve。</summary>
+    /// <summary>Address:port being listened on. Empty = not serving now.</summary>
     [XmlElement("ServingAt")]
     public string? ServingAt { get; set; }
 
-    /// <summary>监听启动时刻（ISO-8601）。</summary>
+    /// <summary>When listening started (ISO-8601).</summary>
     [XmlElement("ServingSince")]
     public string? ServingSince { get; set; }
 
@@ -75,22 +75,22 @@ public sealed class GateSnapshot
     [XmlElement("PairCode")]
     public string? PairCode { get; set; }
 
-    // ===== 多对端（一对多）=====
-    // 一台 WB 可同时被多个控制端配对使用：每个对端各有自己的授权与开关。
-    // 旧状态文件没有这一段 —— 读到时把旧的 PairedNode/Grants 折成一个对端。
+    // ===== multiple peers (one to many) =====
+    // One WB may be paired with several controllers at once: each peer has its own authorization and switch.
+    // Old state files lack this section -- when read, the old PairedNode/Grants fold into one peer.
 
     [XmlArray("PairedPeers")]
     [XmlArrayItem("Peer")]
     public PairedPeerDto[] PairedPeers { get; set; } = [];
 }
 
-/// <summary>一个已配对的对端（名字 + 授权 + 是否已开闸）。</summary>
+/// <summary>One paired peer (name + authorization + whether the gate is open).</summary>
 public sealed class PairedPeerDto
 {
     [XmlAttribute("node")] public string Node { get; set; } = "";
-    /// <summary>对端长期钥匙的公钥指纹（旧状态文件没有，读成空串）。</summary>
+    /// <summary>The peer's long-term key fingerprint (absent in old state files, read as empty).</summary>
     [XmlAttribute("keyId")] public string KeyId { get; set; } = "";
-    /// <summary>对端公钥 PEM（验签用）。</summary>
+    /// <summary>The peer's public key PEM (for signature verification).</summary>
     [XmlElement("PublicKeyPem")] public string PublicKeyPem { get; set; } = "";
     [XmlAttribute("open")] public bool Open { get; set; }
     [XmlElement("Grants")] public GrantDto Grants { get; set; } = new();
@@ -102,8 +102,8 @@ public sealed class PairedPeerDto
 }
 
 /// <summary>
-/// 授权清单的落盘形状：一串真实工具名。
-/// 用元素而不是属性，是为了以后能直接往里加字段（来源、授权时刻等）而不破坏旧文件。
+/// On-disk shape of the authorization list: a list of real tool names.
+/// Elements instead of attributes so that later fields (origin, granted-at, etc.) can be added without breaking old files.
 /// </summary>
 public sealed class GrantDto
 {

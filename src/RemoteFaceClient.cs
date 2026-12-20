@@ -5,7 +5,7 @@ using System.Xml.Linq;
 
 namespace RemoteToolFace;
 
-/// <summary>一条来自 runtime 的回执。</summary>
+/// <summary>One receipt from the runtime.</summary>
 public sealed record FaceReply(
     bool Ok,
     string Tool,
@@ -15,16 +15,16 @@ public sealed record FaceReply(
     bool Truncated);
 
 /// <summary>
-/// 把一条工具面 call 投给本机 runtime、把回执拿回来。
+/// Deliver one tool-face call to the local runtime and bring the receipt back.
 ///
-/// 形状按 OC 的实现（协议 v123）：
-///   端点 ~/.agentruntime/remote-tool/face.sock （Unix domain socket）
-///   令牌 ~/.agentruntime/remote-tool/face.token （放进请求的 token 属性）
-///   帧 = 4 字节小端长度 + UTF-8 正文；一条连接一条请求
+/// Shape follows the OC implementation (protocol v123):
+///   endpoint ~/.agentruntime/remote-tool/face.sock (Unix domain socket)
+///   token ~/.agentruntime/remote-tool/face.token (goes into the request's token attribute)
+///   frame = 4-byte little-endian length + UTF-8 body; one connection, one request
 ///
-/// 为什么必须有这条链路：执行权在 runtime，技能只是信使。
-/// 技能自己读文件、自己起进程，等于在 runtime 之外多开一个执行入口 ——
-/// 权限判断迟早分叉，主人在 TUI2 上也看不见。
+/// Why this link is required: execution authority is in the runtime; the skill is only a messenger.
+/// A skill reading files or starting processes itself opens a second execution entry beside the runtime --
+/// permission checks would eventually diverge, and the owner would not see it in TUI2.
 /// </summary>
 public interface IFaceClient
 {
@@ -37,8 +37,8 @@ public sealed class RemoteFaceClient : IFaceClient
 
     public RemoteFaceClient(string? socketPath = null, string? tokenPath = null, TimeSpan? timeout = null)
     {
-        // 未指定端点：按新版 WB 口径找（实例配置目录/state/remote-tool 下的 face-<实例名>.sock，
-        // 只在进入受控模式后出现）；都没有才退回旧版 ~/.agentruntime/remote-tool/face.sock。
+        // No endpoint given: look per the new WB layout (face-<instance name>.sock under instance config directory/state/remote-tool,
+        // present only after controlled mode starts); only when nothing is found fall back to the old ~/.agentruntime/remote-tool/face.sock.
         SocketPath = socketPath ?? ResolveDefault("face.sock");
         TokenPath = tokenPath ?? LocalEndpointLocator.TokenPathFor(SocketPath);
         _timeout = timeout ?? TimeSpan.FromSeconds(120);
@@ -70,11 +70,11 @@ public sealed class RemoteFaceClient : IFaceClient
     public async Task<FaceReply> CallAsync(string source, XElement call, CancellationToken ct = default)
     {
         if (!File.Exists(SocketPath))
-            return Fail("FACE_UNAVAILABLE", $"本机 runtime 端点不存在: {SocketPath}");
+            return Fail("FACE_UNAVAILABLE", FaceText.F("local runtime endpoint does not exist: {0}", SocketPath));
 
         string token;
         try { token = File.ReadAllText(TokenPath).Trim(); }
-        catch (Exception ex) { return Fail("FACE_UNAVAILABLE", $"读令牌失败: {ex.Message}"); }
+        catch (Exception ex) { return Fail("FACE_UNAVAILABLE", FaceText.F("failed to read token: {0}", ex.Message)); }
 
         var request = new XElement("request",
             new XAttribute("version", "1"),
@@ -102,7 +102,7 @@ public sealed class RemoteFaceClient : IFaceClient
             await ReadExactlyAsync(socket, header, cts.Token);
             var len = BinaryPrimitives.ReadInt32LittleEndian(header);
             if (len <= 0 || len > 8 * 1024 * 1024)
-                return Fail("BAD_REQUEST", $"回执帧长不合法: {len}");
+                return Fail("BAD_REQUEST", FaceText.F("receipt frame length is not valid: {0}", len));
 
             var body = new byte[len];
             await ReadExactlyAsync(socket, body, cts.Token);
@@ -110,7 +110,7 @@ public sealed class RemoteFaceClient : IFaceClient
         }
         catch (OperationCanceledException)
         {
-            return Fail("TIMEOUT", $"{_timeout.TotalSeconds:0} 秒内没有回执");
+            return Fail("TIMEOUT", FaceText.F("no receipt within {0} seconds", _timeout.TotalSeconds.ToString("0")));
         }
         catch (Exception ex)
         {
@@ -122,7 +122,7 @@ public sealed class RemoteFaceClient : IFaceClient
     {
         XElement root;
         try { root = XElement.Parse(xml); }
-        catch (Exception ex) { return Fail("BAD_REQUEST", $"回执不是合法 XML: {ex.Message}"); }
+        catch (Exception ex) { return Fail("BAD_REQUEST", FaceText.F("receipt is not valid XML: {0}", ex.Message)); }
 
         var ok = string.Equals((string?)root.Attribute("ok"), "true", StringComparison.OrdinalIgnoreCase);
         var tool = (string?)root.Element("tool") ?? "";
@@ -142,13 +142,13 @@ public sealed class RemoteFaceClient : IFaceClient
         while (read < buffer.Length)
         {
             var n = await socket.ReceiveAsync(buffer.AsMemory(read), SocketFlags.None, ct);
-            if (n == 0) throw new IOException("对端提前断开");
+            if (n == 0) throw new IOException(FaceText.T("peer disconnected early"));
             read += n;
         }
     }
 }
 
-/// <summary>测试用：不真的连端点，返回预设回执，并记录收到的 call。</summary>
+/// <summary>For tests: does not really connect; returns a preset receipt and records the calls received.</summary>
 public sealed class FakeFaceClient : IFaceClient
 {
     public List<(string Source, XElement Call)> Sent { get; } = new();

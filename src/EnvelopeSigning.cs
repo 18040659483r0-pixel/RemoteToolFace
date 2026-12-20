@@ -3,16 +3,16 @@ using SecureLink;
 namespace RemoteToolFace;
 
 /// <summary>
-/// 信封签名与验签（走 CryptoAuth.RsaSha256 组件）。
-/// 身份 = 公钥指纹（KeyId）；机器名 / IP 只当标签。换了网、改了名，只要钥匙对得上就认。
+/// Envelope signing and verification (via the CryptoAuth.RsaSha256 component).
+/// Identity = public key fingerprint (KeyId); machine name / IP are only labels. Change the network or the name and the key still identifies.
 /// </summary>
 public static class EnvelopeSigning
 {
-    /// <summary>待签原文：信封里与签名无关的字段，按固定顺序拼成一行。</summary>
+    /// <summary>The text to sign: the envelope fields unrelated to the signature, joined into one line in fixed order.</summary>
     public static string Canonical(Envelope e)
         => string.Join("\n", e.Kind, e.Id, e.From, e.To, e.Time, e.Agent, e.Code, e.Instance, e.Payload);
 
-    /// <summary>给信封签名（填 KeyId / Nonce / Timestamp / Signature）。</summary>
+    /// <summary>Sign the envelope (fills KeyId / Nonce / Timestamp / Signature).</summary>
     public static void Sign(Envelope e, LocalSigningKey key)
     {
         var raw = Canonical(e);
@@ -23,19 +23,19 @@ public static class EnvelopeSigning
         e.Signature = se.SignatureBase64;
     }
 
-    /// <summary>按已登记的公钥验签（含时间窗与防重放，由组件负责）。</summary>
+    /// <summary>Verify against a registered public key (time window and replay protection handled by the component).</summary>
     public static CryptoAuth.RsaSha256.Models.VerificationResult Verify(Envelope e, string publicKeyPem)
     {
         if (string.IsNullOrEmpty(e.KeyId) || string.IsNullOrEmpty(e.Signature))
             return CryptoAuth.RsaSha256.Models.VerificationResult.Fail(
-                CryptoAuth.RsaSha256.Models.VerificationFailureReason.MissingRequiredFields, "信封未签名");
+                CryptoAuth.RsaSha256.Models.VerificationFailureReason.MissingRequiredFields, FaceText.T("envelope is not signed"));
         if (!long.TryParse(e.Timestamp, out var ts))
             return CryptoAuth.RsaSha256.Models.VerificationResult.Fail(
-                CryptoAuth.RsaSha256.Models.VerificationFailureReason.MissingRequiredFields, "时间戳不合法");
+                CryptoAuth.RsaSha256.Models.VerificationFailureReason.MissingRequiredFields, FaceText.T("timestamp is not valid"));
         return LinkSigning.Verify(e.KeyId, publicKeyPem, Canonical(e), ts, e.Nonce, e.Signature);
     }
 
-    /// <summary>本机签名钥匙：默认与 gate.xml 同目录的 signing.key；环境变量 RTF_SIGNING_KEY 可改。</summary>
+    /// <summary>This machine's signing key: signing.key next to gate.xml by default; RTF_SIGNING_KEY overrides it.</summary>
     public static string SigningKeyPathFor(string storePath)
     {
         var env = Environment.GetEnvironmentVariable("RTF_SIGNING_KEY");

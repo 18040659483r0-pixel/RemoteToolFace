@@ -3,16 +3,16 @@ using System.Xml.Linq;
 namespace RemoteToolFace;
 
 /// <summary>
-/// 消息分派：收到一条信封 → 过本机两道闸 → 原样交给 runtime → 回执封回去。
+/// Message dispatch: receive an envelope → pass the two local gates → hand it to the runtime verbatim → seal the receipt back.
 ///
-/// 职责划分（这是改造的核心）：
-///   ① 身份闸：只有已配对的那个节点能发请求（本层判）
-///   ② 工具授权闸：这个对端能不能用这个工具名（本层判）
-///   ③ 执行范围：路径 / 命令允许不允许（runtime 判 —— 执行者才知道自己的边界）
+/// Division of responsibility (the core of this rework):
+///   (1) identity gate: only the paired node may send requests (judged here)
+///   (2) tool authorization gate: may this peer use this tool name (judged here)
+///   (3) execution scope: is the path / command allowed (judged by the runtime -- only the executor knows its own bounds)
 ///
-/// 为什么不翻译工具名：远端直接发 WB 的真实工具名（read / exec / web_fetch …），
-/// 本层只检查「有没有资格」，不做「A 分类对应 B 工具」的映射。
-/// 映射层一旦存在，就会漏掉将来新增的工具 —— 而漏掉的方式是静默的。
+/// Why tool names are not translated: a peer sends WB's real tool names directly (read / exec / web_fetch …),
+/// and this layer only checks "is it allowed", never mapping "category A to tool B".
+/// A mapping layer, once it exists, misses tools added later -- and misses them silently.
 /// </summary>
 public static class Dispatch
 {
@@ -22,8 +22,8 @@ public static class Dispatch
     {
         var gate = GateStore.Load(storePath);
 
-        // 实例身份闸：本实例设了 WB-AGENT 名字时，每条非探询请求都必须带对的名字与配对码。
-        // 同一主机上跑多个 WB 实例时，靠它精确连到「你想找的那一个」，而不是撞上端口上的另一个。
+        // Instance identity gate: when this instance has a WB-AGENT name, every non-probe request must carry the right name and pairing code.
+        // When several WB instances run on one host, this connects to exactly "the one you want" instead of hitting another on that port.
         if (!string.IsNullOrEmpty(gate.AgentName) && req.Kind != Envelope.Kinds.Ping)
         {
             if (!string.Equals(req.Agent, gate.AgentName, StringComparison.Ordinal))
@@ -31,21 +31,21 @@ public static class Dispatch
                 gate.RecordCall("(identity)", false, "AGENT_MISMATCH", DateTimeOffset.Now);
                 SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
                     subject: "(identity)", peer: req.From,
-                    detail: "实例名不符：本实例 " + gate.AgentName + "，请求找 " + req.Agent, ok: false);
-                return Error(req, "AGENT_MISMATCH", "实例名不符：本实例 " + gate.AgentName + "，你找的是 " + req.Agent);
+                    detail: FaceText.T("instance name mismatch: this instance ") + gate.AgentName + FaceText.T(", request asked for ") + req.Agent, ok: false);
+                return Error(req, "AGENT_MISMATCH", FaceText.T("instance name mismatch: this instance ") + gate.AgentName + FaceText.T(", you are looking for ") + req.Agent);
             }
             if (!string.Equals(req.Code, gate.PairCode, StringComparison.Ordinal))
             {
                 gate.RecordCall("(identity)", false, "BAD_CODE", DateTimeOffset.Now);
                 SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
-                    subject: "(identity)", peer: req.From, detail: "配对码不符", ok: false);
-                return Error(req, "BAD_CODE", "配对码不符");
+                    subject: "(identity)", peer: req.From, detail: FaceText.T("pairing code mismatch"), ok: false);
+                return Error(req, "BAD_CODE", FaceText.T("pairing code mismatch"));
             }
         }
 
-        // ①-b 签名身份（2026-12-17）：请求带了 KeyId + Signature，就按「长期钥匙」认人。
-        // 为什么：机器名 / IP 一变，旧式按名字配对就对不上了；换成钥匙说了算，换网改名都不影响。
-        // 无签名的老请求仍走下面的按名字校验（向后兼容，四端重配后可去掉）。
+        // (1b) signed identity (2026-12-17): when a request carries KeyId + Signature, it is identified by the "long-term key".
+        // Why: once the machine name / IP changes, old name-based pairing no longer matches; with the key in charge, network or name changes do not matter.
+        // Old unsigned requests still go through the name check below (backward compatible; removable once all four ends have re-paired).
         if (req.Kind != Envelope.Kinds.Pair && req.Kind != Envelope.Kinds.Ping
             && !string.IsNullOrEmpty(req.KeyId) && !string.IsNullOrEmpty(req.Signature))
         {
@@ -54,8 +54,8 @@ public static class Dispatch
             {
                 gate.RecordCall("(request)", false, "NOT_PAIRED", DateTimeOffset.Now);
                 SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
-                    subject: "(request)", peer: req.KeyId, detail: "未配对钥匙", ok: false);
-                return Error(req, "NOT_PAIRED", $"未配对钥匙: {req.KeyId}");
+                    subject: "(request)", peer: req.KeyId, detail: FaceText.T("unpaired key"), ok: false);
+                return Error(req, "NOT_PAIRED", FaceText.F("unpaired key: {0}", req.KeyId));
             }
             var vr = EnvelopeSigning.Verify(req, signedPeer.PublicKeyPem);
             if (!vr.IsValid)
@@ -69,10 +69,10 @@ public static class Dispatch
                 gate.RecordCall("(request)", false, code, DateTimeOffset.Now);
                 SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
                     subject: "(request)", peer: signedPeer.Node, detail: code + ": " + vr.Message, ok: false);
-                return Error(req, code, $"签名校验失败（{code}）：{vr.Message}");
+                return Error(req, code, FaceText.F("signature verification failed ({0}): {1}", code, vr.Message));
             }
-            // 验签通过 ⇒ 身份就是这把钥匙的主人；下游按配对时记的那个名字走。
-            // 注意：改的是拷贝，不是原报文 —— 原报文保持签名时的样子，重放时才能被认出是重放。
+            // Signature valid ⇒ the caller is the owner of that key; downstream uses the name recorded at pairing.
+            // Note: the copy is changed, not the original message -- the original stays as signed, so a replay is still recognized as a replay.
             var normalized = req.Clone();
             normalized.From = signedPeer.Node;
             req = normalized;
@@ -87,8 +87,8 @@ public static class Dispatch
 
             case Envelope.Kinds.Request:
             {
-                // 路由：同一台电脑上多个 WB 实例共用这一份技能 —— 按「目标实例名」找它自己的端点。
-                // 没点名就走旧行为（默认端点），单个实例的老用法不变。
+                // Routing: several WB instances on one computer share this skill -- the "target instance name" finds its own endpoint.
+                // Without a name, the old behaviour applies (default endpoint); the single-instance usage is unchanged.
                 IFaceClient target;
                 if (face is not null) target = face;
                 else if (!string.IsNullOrEmpty(req.Instance))
@@ -96,7 +96,7 @@ public static class Dispatch
                     var inst = InstanceRegistry.Find(storePath, req.Instance);
                     if (inst is null)
                         return Error(req, "UNKNOWN_INSTANCE",
-                            $"本机没有接入名为 {req.Instance} 的 WB 实例（先 rtf attach {req.Instance} …）");
+                            FaceText.F("no WB instance named {0} is attached on this machine (rtf attach {0} first …)", req.Instance));
                     target = new RemoteFaceClient(inst.SocketPath, inst.TokenPath);
                 }
                 else target = new RemoteFaceClient();
@@ -105,31 +105,31 @@ public static class Dispatch
             }
 
             case Envelope.Kinds.Ping:
-                // 探询：无副作用 —— 不执行工具、不改闸门状态、不重新配对。
+                // Probe: no side effects -- runs no tool, changes no gate state, does not re-pair.
                 result = HandlePing(req, gate);
                 break;
 
             default:
-                return Error(req, "BAD_REQUEST", $"未知 Kind: {req.Kind}");
+                return Error(req, "BAD_REQUEST", FaceText.F("unknown Kind: {0}", req.Kind));
         }
 
-        // 记录工作状况并落盘：跨 session 续连靠这几个字段（谁、何时、哪个工具、成没成）
+        // Record the working condition on disk: resuming across sessions relies on these fields (who, when, which tool, whether it worked)
         if (!string.IsNullOrEmpty(peerEndpoint))
             gate.RecordSeen(peerEndpoint!, DateTimeOffset.Now);
         GateStore.Save(storePath, gate);
         return result;
     }
 
-    // 事件日志与状态文件同目录：一个地方定了，别处都不用再记路径
+    // The event log sits in the state file's directory: decided once, nowhere else records the path
     private static string EventPathOf(string storePath)
         => SecureLink.EventStore.DefaultPathFor(storePath);
 
     /// <summary>
-    /// 回一条 Pong。2026-12-06 · OC 交接 P0-2：探询必须是「无副作用」的。
+    /// Reply with a Pong. 2026-12-06 · OC handover P0-2: a probe must have "no side effects".
     ///
-    /// 为什么未配对也回：控制端要知道「对端开没开机」，这不需要信任关系；
-    /// 但只给平台/版本/协议这类不敏感信息 —— 授权清单只在对端已经配对时才给，
-    /// 免得任何路过的人都能问出「这台机器开了哪些工具」。
+    /// Why reply even when unpaired: a controller needs to know "is the peer switched on", which needs no trust relationship;
+    /// but only insensitive information such as platform/version/protocol -- the authorization list is given only to an already paired peer,
+    /// so passers-by cannot ask "which tools are enabled on this machine".
     /// </summary>
     private static Envelope HandlePing(Envelope req, RemoteGate gate)
     {
@@ -145,7 +145,7 @@ public static class Dispatch
             new XElement("State", gate.State.ToString()));
         if (!string.IsNullOrEmpty(gate.AgentName)) x.Add(new XElement("Agent", gate.AgentName));
 
-        // 授权清单只给已配对的对端 —— 未配对者无权知道这台机器开了哪些工具。
+        // The authorization list goes only to a paired peer -- an unpaired one has no right to know which tools are enabled on this machine.
         if (gate.State is GateState.PairedOpen or GateState.PairedButClosed)
             x.Add(new XElement("Granted", gate.Grants.ToString()));
 
@@ -157,21 +157,21 @@ public static class Dispatch
         var keyId = req.KeyId ?? "";
         var pubKey = req.PubKey ?? "";
 
-        // 交来的公钥必须真的对应它报的指纹（KeyId 是公钥的 SHA-256 前 16 位）
+        // The public key handed over must really match the fingerprint it claims (KeyId is the first 16 characters of the public key's SHA-256)
         if (!string.IsNullOrEmpty(keyId) || !string.IsNullOrEmpty(pubKey))
         {
             if (string.IsNullOrEmpty(keyId) || string.IsNullOrEmpty(pubKey)
                 || !string.Equals(SecureLink.LocalSigningKey.ComputeKeyId(pubKey), keyId, StringComparison.Ordinal))
             {
                 gate.RecordCall("pair", false, "BAD_KEY", DateTimeOffset.Now);
-                return Error(req, "BAD_KEY", "公钥与指纹不符（KeyId 必须是公钥的 SHA-256 前 16 位）");
+                return Error(req, "BAD_KEY", FaceText.T("public key does not match the fingerprint (KeyId must be the first 16 characters of the public key's SHA-256)"));
             }
-            // 配对请求本身也要签名：用交来的公钥验它自己，防半路换公钥
+            // The pairing request itself is signed too: verify it with the public key it carries, against a key swapped in transit
             if (string.IsNullOrEmpty(req.Signature)
                 || !EnvelopeSigning.Verify(req, pubKey).IsValid)
             {
                 gate.RecordCall("pair", false, "BAD_SIGNATURE", DateTimeOffset.Now);
-                return Error(req, "BAD_SIGNATURE", "配对请求签名无效");
+                return Error(req, "BAD_SIGNATURE", FaceText.T("the pairing request signature is not valid"));
             }
         }
 
@@ -187,36 +187,36 @@ public static class Dispatch
     private static async Task<Envelope> HandleRequestAsync(
         Envelope req, RemoteGate gate, IFaceClient face, string storePath, CancellationToken ct)
     {
-        // ① 身份闸
+        // (1) identity gate
         if (!gate.IsPaired(req.From))
         {
             gate.RecordCall("(request)", false, "NOT_PAIRED", DateTimeOffset.Now);
             SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
-                subject: "(request)", peer: req.From, detail: "未配对节点", ok: false);
-            return Error(req, "NOT_PAIRED", $"未配对节点: {req.From}");
+                subject: "(request)", peer: req.From, detail: FaceText.T("unpaired node"), ok: false);
+            return Error(req, "NOT_PAIRED", FaceText.F("unpaired node: {0}", req.From));
         }
 
         XElement call;
         try { call = XElement.Parse(req.Payload); }
-        catch { return Error(req, "BAD_REQUEST", "Payload 不是合法 XML"); }
+        catch { return Error(req, "BAD_REQUEST", FaceText.T("Payload is not valid XML")); }
 
         if (call.Name.LocalName != "call")
-            return Error(req, "BAD_REQUEST", "Payload 必须是一个 call 元素");
+            return Error(req, "BAD_REQUEST", FaceText.T("Payload must be a single call element"));
 
         var tool = (string?)call.Element("name") ?? "";
         if (string.IsNullOrEmpty(tool))
-            return Error(req, "BAD_REQUEST", "call 里缺少 name");
+            return Error(req, "BAD_REQUEST", FaceText.T("call is missing name"));
 
-        // ② 工具授权闸：直接按真实工具名判
+        // (2) tool authorization gate: judged directly by the real tool name
         if (!gate.AllowsTool(req.From, tool))
         {
             gate.RecordCall(tool, false, "TOOL_NOT_GRANTED", DateTimeOffset.Now, req.From);
             SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolDenied,
-                subject: tool, peer: req.From, detail: "未对本节点授权", ok: false);
-            return Error(req, "TOOL_NOT_GRANTED", $"工具 {tool} 未对本节点授权");
+                subject: tool, peer: req.From, detail: FaceText.T("not authorized for this node"), ok: false);
+            return Error(req, "TOOL_NOT_GRANTED", FaceText.F("tool {0} is not authorized for this node", tool));
         }
 
-        // ③ 原样转给 runtime：外露与否、范围允不允许，都由它判
+        // (3) forward to the runtime verbatim: whether it is exposed and whether the scope allows it are both decided there
         var reply = await face.CallAsync($"RemoteToolFace/{req.From}", call, ct);
         gate.RecordCall(tool, reply.Ok, reply.ErrorCode, DateTimeOffset.Now, req.From);
         SecureLink.EventStore.Append(EventPathOf(storePath), SecureLink.EventKinds.ToolCalled,
@@ -232,9 +232,9 @@ public static class Dispatch
             new XElement("Tool", reply.Tool),
             new XElement("Truncated", reply.Truncated));
 
-        // 2026-12-06 · OC 复盘 P0-1：无论成败都带 Output。
-        // 以前只在成功时带 Output，失败时远端 AI 只读到「原因见输出」却没有输出 ——
-        // 001/002 那 11 次盲失败就是这么来的。
+        // 2026-12-06 · OC review P0-1: Output is carried whether it succeeded or failed.
+        // Before, Output came only on success; on failure a remote AI read "see output for the reason" with no output --
+        // that is how the 11 blind failures on 001/002 happened.
         x.Add(new XElement("Output", reply.Output ?? ""));
         if (!reply.Ok)
             x.Add(new XElement("Error",

@@ -3,9 +3,9 @@ using System.Xml.Serialization;
 namespace RemoteToolFace;
 
 /// <summary>
-/// 状态文件的读写。默认落 ~/.remotetoolface/gate.xml；
-/// 环境变量 RTF_GATE_FILE 可改（测试用）。
-/// 写一律「先写临时文件再原子替换」，避免断电写出半个文件。
+/// State file read/write. Defaults to ~/.remotetoolface/gate.xml;
+/// environment variable RTF_GATE_FILE overrides it (for tests).
+/// Always "write a temp file first, then atomic replace" so a power cut never leaves half a file.
 /// </summary>
 public static class GateStore
 {
@@ -29,7 +29,7 @@ public static class GateStore
         }
         catch
         {
-            // 状态文件坏了：按未配对处理，绝不因为坏文件放宽权限
+            // Corrupt state file: treated as unpaired; a broken file never loosens permissions
             return new RemoteGate();
         }
     }
@@ -39,8 +39,8 @@ public static class GateStore
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-        // 临时文件名必须唯一：服务端与客户端可能同时写同一个状态文件，
-        // 固定叫 ".tmp" 会让两个进程撞车。
+        // Temp file names must be unique: server and client may write the same state file at once,
+        // a fixed ".tmp" makes two processes collide.
         var tmp = path + "." + Environment.ProcessId + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
         var ser = new XmlSerializer(typeof(GateSnapshot));
         using (var w = File.Create(tmp))

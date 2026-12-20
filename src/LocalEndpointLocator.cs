@@ -1,19 +1,19 @@
 namespace RemoteToolFace;
 
 /// <summary>
-/// 本机 WB 运行时的工具面端点位置解析（2026-12-16 起新版 WB 口径）。
+/// Locating the local WB runtime's tool-face endpoint (new WB layout since 2026-12-16).
 ///
-/// 新版 WB（v1.3.3.00+）：
-///   · 端点不再预建，也不再固定在 HOME；
-///   · 进入受控模式时给实例名 <c>remote_control_mode{state:on,instance:<名字>}</c>，
-///     当场建 <c><实例配置目录>/state/remote-tool/face-<名字>.sock</c>（同名 .token / .xml / .audit.log）；
-///   · 实例配置目录 = config.xml 所在目录；state 根 = 它下面的 state/；
-///   · 退出受控 ⇒ 端点当场停掉、文件删除；
-///   · 启动参数 --instance / 环境变量 WB_INSTANCE 已撤。
-/// 旧版 WB（≤ 1.3.2.x）端点固定 ~/.agentruntime/remote-tool/face.sock（每实例一个 HOME 才分得开）。
+/// New WB (v1.3.3.00+):
+///   · the endpoint is no longer pre-created or fixed in HOME;
+///   · entering controlled mode with an instance name <c>remote_control_mode{state:on,instance:<name>}</c>
+///     creates <c><instance config directory>/state/remote-tool/face-<name>.sock</c> on the spot (with .token / .xml / .audit.log of the same name);
+///   · instance config directory = where config.xml lives; state root = the state/ under it;
+///   · leaving controlled mode ⇒ the endpoint stops on the spot and its file is removed;
+///   · the --instance argument / WB_INSTANCE environment variable was withdrawn.
+/// Old WB (≤ 1.3.2.x) endpoint is fixed at ~/.agentruntime/remote-tool/face.sock (only one HOME per instance keeps them apart).
 ///
-/// 这里集中做「按名字找端点」的候选枚举：CLI 的 rtf attach 与默认客户端都只问这一处，
-/// 不在两处各写一份路径拼法（两处早晚分叉）。
+/// Candidate enumeration for "find the endpoint by name" lives here: rtf attach and the default client both ask this one place,
+/// never two copies of path building (two copies eventually diverge).
 /// </summary>
 public static class LocalEndpointLocator
 {
@@ -21,13 +21,13 @@ public static class LocalEndpointLocator
     public const string StateDirName = "state";
     public const string LegacyHomeDirName = ".agentruntime";
 
-    /// <summary>实例名的安全形态：只留字母 / 数字 / <c>. _ -</c>，其余换成 <c>_</c>；整个名字是点也换掉。
-    /// 与 WB 侧端点命名规则一致（<c>face-<SafeName(名字)>.sock</c>）。</summary>
+    /// <summary>Safe form of an instance name: only letters / digits / <c>. _ -</c> are kept, everything else becomes <c>_</c>; a name of dots alone is replaced too.
+    /// Matches WB's endpoint naming (<c>face-<SafeName(name)>.sock</c>).</summary>
     public static string SafeName(string? name)
     {
         var raw = (name ?? string.Empty).Trim();
         if (raw.Length == 0)
-            throw new ArgumentException("实例名不能为空（端点文件按名字命名：face-<名字>.sock）。", nameof(name));
+            throw new ArgumentException(FaceText.T("instance name cannot be empty (endpoint files are named by it: face-<name>.sock)."), nameof(name));
 
         if (raw is "." or "..")
             raw = raw.Replace('.', '_');
@@ -43,12 +43,12 @@ public static class LocalEndpointLocator
         return new string(chars);
     }
 
-    /// <summary>与某个端点同目录同名的令牌文件路径：face-<名字>.sock → face-<名字>.token。</summary>
+    /// <summary>The token file path with the same name in the same directory as an endpoint: face-<name>.sock → face-<name>.token.</summary>
     public static string TokenPathFor(string socketPath)
         => Path.Combine(Path.GetDirectoryName(socketPath) ?? ".",
             Path.GetFileNameWithoutExtension(socketPath) + ".token");
 
-    /// <summary>默认端点目录（无实例名时用）：RTF_FACE_DIR → 当前目录 state/remote-tool → 当前目录 remote-tool → 旧版 HOME。</summary>
+    /// <summary>Default endpoint directory (used without an instance name): RTF_FACE_DIR → current dir state/remote-tool → current dir remote-tool → old HOME.</summary>
     public static IReadOnlyList<string> DefaultDirectories()
     {
         var dirs = new List<string>();
@@ -69,9 +69,9 @@ public static class LocalEndpointLocator
     }
 
     /// <summary>
-    /// 按实例名列出候选端点路径（按优先级）。
-    /// directoryHint 可给：实例的配置目录（含 config.xml）、实例的 state 目录、或 remote-tool 目录本身。
-    /// 不给时：RTF_FACE_DIR → 当前目录 state/remote-tool → 当前目录 remote-tool → 旧版 ~/.agentruntime/remote-tool。
+    /// List candidate endpoint paths by instance name (in priority order).
+    /// directoryHint may be: the instance's config directory (with config.xml), its state directory, or the remote-tool directory itself.
+    /// Without it: RTF_FACE_DIR → current dir state/remote-tool → current dir remote-tool → old ~/.agentruntime/remote-tool.
     /// </summary>
     public static IReadOnlyList<string> CandidateSockets(string instanceName, string? directoryHint = null)
     {
@@ -81,12 +81,12 @@ public static class LocalEndpointLocator
         var candidates = new List<string>();
         foreach (var dir in dirs)
         {
-            candidates.Add(Path.Combine(dir, "face-" + safe + ".sock")); // 新版：按实例名
-            candidates.Add(Path.Combine(dir, safe, "face.sock"));        // 旧名册形态
+                        candidates.Add(Path.Combine(dir, "face-" + safe + ".sock")); // new layout: by instance name
+                        candidates.Add(Path.Combine(dir, safe, "face.sock"));        // old roster shape
             candidates.Add(Path.Combine(dir, safe + ".sock"));
         }
 
-        // 旧版默认端点 face.sock：只在给了目录提示时兜底（那时提示本身就是这个实例的目录）。
+        // old default endpoint face.sock: a fallback only when a directory hint is given (the hint is then that instance's directory).
         if (!string.IsNullOrWhiteSpace(directoryHint))
             foreach (var dir in dirs)
                 candidates.Add(Path.Combine(dir, "face.sock"));
@@ -94,7 +94,7 @@ public static class LocalEndpointLocator
         return candidates.Distinct(StringComparer.Ordinal).ToList();
     }
 
-    /// <summary>候选目录（按优先级）。</summary>
+    /// <summary>Candidate directories (in priority order).</summary>
     public static IReadOnlyList<string> CandidateDirectories(string? directoryHint)
     {
         if (string.IsNullOrWhiteSpace(directoryHint))
@@ -104,16 +104,16 @@ public static class LocalEndpointLocator
 
         return new List<string>
         {
-            Path.Combine(hint, StateDirName, RemoteToolDirName),   // 配置目录（config.xml 所在目录）
-            Path.Combine(hint, RemoteToolDirName),                 // state 目录
-            Path.Combine(hint, LegacyHomeDirName, RemoteToolDirName), // 旧版 HOME
-            hint,                                                  // remote-tool 目录本身
+                        Path.Combine(hint, StateDirName, RemoteToolDirName),   // config directory (where config.xml lives)
+                        Path.Combine(hint, RemoteToolDirName),                 // state directory
+                        Path.Combine(hint, LegacyHomeDirName, RemoteToolDirName), // old HOME
+                        hint,                                                  // the remote-tool directory itself
         };
     }
 
     /// <summary>
-    /// 找「已存在」的端点：给了 filePath 直接用（允许尚不存在，由调用方决定是否容忍）；
-    /// 否则按候选顺序找第一个存在的。
+    /// Find an endpoint that "already exists": a given filePath is used directly (allowed not to exist; the caller decides whether to tolerate that);
+    /// otherwise the first existing candidate in order is taken.
     /// </summary>
     public static string? FindExistingSocket(string instanceName, string? directoryHint, out IReadOnlyList<string> tried)
     {
@@ -122,8 +122,8 @@ public static class LocalEndpointLocator
     }
 
     /// <summary>
-    /// 给定提示路径按新布局推出「将要出现」的端点路径（尚未进入受控模式时也能预登记）：
-    /// 提示是配置目录/state 目录/remote-tool 目录皆可，取候选里的第一条。
+    /// Given a hint path, derive the endpoint path that will "appear" under the new layout (so it can be pre-registered before controlled mode):
+    /// the hint may be the config directory / state directory / remote-tool directory; the first candidate is taken.
     /// </summary>
     public static string ExpectedSocket(string instanceName, string directoryHint)
         => CandidateSockets(instanceName, directoryHint)[0];

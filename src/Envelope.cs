@@ -3,8 +3,8 @@ using System.Xml.Serialization;
 namespace RemoteToolFace;
 
 /// <summary>
-/// 跨机消息信封。通道只搬它，不解释内容 —— 解释权在 RemoteToolFace。
-/// Payload 里装的是按 Kind 决定的子结构 XML 字符串。
+/// Cross-machine message envelope. The channel only carries it and interprets nothing -- interpretation belongs to RemoteToolFace.
+/// Payload holds the XML string of a sub-structure chosen by Kind.
 /// </summary>
 [XmlRoot("Envelope")]
 public sealed class Envelope
@@ -36,27 +36,27 @@ public sealed class Envelope
     [XmlElement("Code")]
     public string Code { get; set; } = "";
 
-    /// <summary>本机目标 WB 实例名：同一台电脑上多个实例共用一份技能时，靠它路由到那个实例的端点。</summary>
+    /// <summary>Target local WB instance name: when several instances share one skill on a computer, this routes to that instance's endpoint.</summary>
     [XmlElement("Instance")]
     public string Instance { get; set; } = "";
 
-    /// <summary>发方长期签名钥匙的公钥指纹（身份号）。空 = 旧版未签名信封。</summary>
+    /// <summary>The sender's long-term signing key fingerprint (identity id). Empty = old unsigned envelope.</summary>
     [XmlElement("KeyId")]
     public string KeyId { get; set; } = "";
 
-    /// <summary>发方公钥 PEM（配对时交出，供对方验签）。</summary>
+    /// <summary>The sender's public key PEM (handed over at pairing so the peer can verify signatures).</summary>
     [XmlElement("PubKey")]
     public string PubKey { get; set; } = "";
 
-    /// <summary>签名时间戳（Unix 秒）。</summary>
+    /// <summary>Signature timestamp (Unix seconds).</summary>
     [XmlElement("Timestamp")]
     public string Timestamp { get; set; } = "";
 
-    /// <summary>一次性随机串。</summary>
+    /// <summary>One-time random string.</summary>
     [XmlElement("Nonce")]
     public string Nonce { get; set; } = "";
 
-    /// <summary>RSA-SHA256 签名（Base64），签的是下面 Canonical 那段原文。</summary>
+    /// <summary>RSA-SHA256 signature (Base64) over the Canonical text below.</summary>
     [XmlElement("Signature")]
     public string Signature { get; set; } = "";
 
@@ -68,7 +68,7 @@ public sealed class Envelope
         public const string Response = "response";
         public const string Event = "event";
 
-        /// <summary>无副作用探询：只问「你在不在、什么平台」，绝不执行任何工具。</summary>
+        /// <summary>Side-effect-free probe: asks only "are you there, what platform" and never runs any tool.</summary>
         public const string Ping = "ping";
     }
 
@@ -83,8 +83,8 @@ public sealed class Envelope
             Payload = payload,
         };
 
-    /// <summary>浅拷贝一份：用于验签通过后把来源名换成「配对时记的名字」，而不改动原报文
-    /// （原报文若被改，签名字段与原文对不上，下次重放就会被误判成「签名被改」而不是「重放」）。</summary>
+    /// <summary>A shallow copy: used to replace the source name with "the name recorded at pairing" after the signature checks out, without changing the original message
+    /// (if the original were changed, the signature field would no longer match it, and a later replay would be misread as "signature tampered" instead of "replay").</summary>
     public Envelope Clone() => (Envelope)MemberwiseClone();
 
     public string Serialize()
@@ -99,6 +99,6 @@ public sealed class Envelope
     {
         var ser = new XmlSerializer(typeof(Envelope));
         using var r = new StringReader(xml);
-        return (Envelope?)ser.Deserialize(r) ?? throw new InvalidOperationException("信封解析失败");
+        return (Envelope?)ser.Deserialize(r) ?? throw new InvalidOperationException(FaceText.T("envelope parse failed"));
     }
 }

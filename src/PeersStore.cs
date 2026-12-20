@@ -3,13 +3,13 @@ using System.Xml.Serialization;
 namespace RemoteToolFace;
 
 /// <summary>
-/// 一个对端（控制端视角：我连过谁）。
+/// One peer (controller view: whom I connected to).
 ///
-/// 这里存的只是「关系描述与工作历史」，不是可直接使用的访问能力 ——
-/// 没有任何令牌、密钥、会话凭据。谁拿到这台机器，也不能凭这份文件连上对端；
-/// 真要连，仍得过对方那道配对 + 授权闸。
-/// 这条边界来自 2026-12-05 的 GPT 分析与 OC 交接：
-/// 「持久化的是信任关系的描述，不是可以直接使用的访问能力」。
+/// What is stored is only "a description of the relationship and work history", not usable access --
+/// no token, key or session credential. Whoever gets this machine cannot connect to a peer with this file;
+/// to really connect, the peer's pairing + authorization gates still apply.
+/// This boundary comes from the 2026-12-05 GPT analysis and the OC handover:
+/// "what is persisted is a description of the trust relationship, not directly usable access".
 /// </summary>
 public sealed class PeerRecord
 {
@@ -17,23 +17,23 @@ public sealed class PeerRecord
     [XmlAttribute("name")] public string Name { get; set; } = "";
     [XmlAttribute("endpoint")] public string Endpoint { get; set; } = "";
     [XmlAttribute("pairedAt")] public string PairedAt { get; set; } = "";
-    /// <summary>对方授权的工具（本端探询到才写；不知道就留空，不猜）。</summary>
+    /// <summary>Tools the peer authorized (written only once probed; left empty when unknown, never guessed).</summary>
     [XmlAttribute("granted")] public string Granted { get; set; } = "";
     [XmlAttribute("protocol")] public string Protocol { get; set; } = "1";
     [XmlAttribute("lastSeen")] public string LastSeen { get; set; } = "";
     [XmlAttribute("lastOk")] public string LastOk { get; set; } = "";
     [XmlAttribute("lastError")] public string LastError { get; set; } = "";
-    /// <summary>2026-12-06 · 版本握手：对端平台（windows/macos/linux），探询后写入。</summary>
+    /// <summary>2026-12-06 · Version handshake: peer platform (windows/macos/linux), written after a probe.</summary>
     [XmlAttribute("platform")] public string Platform { get; set; } = "";
-    /// <summary>版本握手：对端工具版本（如 1.0.4）—— 调用前就能看出「对面还是旧版」。</summary>
+    /// <summary>Version handshake: peer tool version (e.g. 1.0.4) -- before calling you see "the other side is still old".</summary>
     [XmlAttribute("version")] public string Version { get; set; } = "";
-    /// <summary>对端实例名（WB-AGENT）；探询 Pong 里带回来。</summary>
+    /// <summary>The peer's instance name (WB-AGENT); brought back in the probe Pong.</summary>
     [XmlAttribute("agent")] public string Agent { get; set; } = "";
 }
 
 /// <summary>
-/// 对端登记表的落盘形状。
-/// 集合成员用数组：XmlSerializer 不走构造函数，数组才能可靠往返。
+/// On-disk shape of the peer registry.
+/// Collection members are arrays: XmlSerializer does not run constructors, so arrays round-trip reliably.
 /// </summary>
 [XmlRoot("Peers")]
 public sealed class PeersSnapshot
@@ -43,14 +43,14 @@ public sealed class PeersSnapshot
 }
 
 /// <summary>
-/// 对端登记表的读写。默认落 ~/.remotetoolface/peers.xml（与 gate.xml 同目录）；
-/// 环境变量 RTF_PEERS_FILE 可改，否则跟随 RTF_GATE_FILE 的目录 ——
-/// 这样测试用临时 gate 文件时，peers 自动隔离到同一处，不会串到真账。
+/// Peer registry read/write. Defaults to ~/.remotetoolface/peers.xml (same directory as gate.xml);
+/// RTF_PEERS_FILE overrides it, otherwise it follows RTF_GATE_FILE's directory --
+/// so a test using a temp gate file isolates peers to the same place and never touches the real data.
 ///
-/// 为什么与 gate.xml 分两份：
-///   gate.xml = 我作为**被控端**时的身份授权（谁能进来）；
-///   peers.xml = 我作为**控制端**时的信任工作状态（我连过谁、成没成）。
-/// 两者回答不同的问题，混在一处会互相覆盖。
+/// Why two separate files from gate.xml:
+///   gate.xml = my identity and authorization as the **controlled** side (who may come in);
+///   peers.xml = my trust and work state as the **controller** (whom I connected to, whether it worked).
+/// They answer different questions; mixed together they overwrite each other.
 /// </summary>
 public static class PeersStore
 {
@@ -75,12 +75,12 @@ public static class PeersStore
         }
         catch
         {
-            // 坏文件按「无记录」处理，绝不崩：登记表只是便利信息，不是权限来源。
+            // A bad file is treated as "no record" and never crashes: the registry is a convenience, not a source of permission.
             return new PeersSnapshot();
         }
     }
 
-    /// <summary>记一笔：新增或更新某个对端。原子写，坏文件先忽略后重建。</summary>
+    /// <summary>Record one entry: add or update a peer. Atomic write; a bad file is ignored first, then rebuilt.</summary>
     public static void Upsert(string path, PeerRecord rec)
     {
         var snap = Load(path);
@@ -89,7 +89,7 @@ public static class PeersStore
         if (idx >= 0)
         {
             var old = list[idx];
-            // 保留旧记录里已知、这一笔没带的信息（不因一次调用把配对时刻抹掉）
+            // Keep information known from the old record that this entry does not carry (so one call never erases the pairing time)
             if (string.IsNullOrEmpty(rec.Id)) rec.Id = old.Id;
             if (string.IsNullOrEmpty(rec.Name)) rec.Name = old.Name;
             if (string.IsNullOrEmpty(rec.PairedAt)) rec.PairedAt = old.PairedAt;
@@ -109,7 +109,7 @@ public static class PeersStore
         var dir = Path.GetDirectoryName(path);
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-        // 与 GateStore 同样的原子写：临时文件名唯一，避免并发撞车。
+        // Same atomic write as GateStore: a unique temp file name, avoiding concurrent collisions.
         var tmp = path + "." + Environment.ProcessId + "." + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp";
         var ser = new XmlSerializer(typeof(PeersSnapshot));
         using (var w = File.Create(tmp))
